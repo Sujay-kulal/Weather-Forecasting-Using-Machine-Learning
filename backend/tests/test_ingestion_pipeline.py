@@ -89,6 +89,31 @@ def test_fetch_forecast_for_state_exhausts_retries_raises():
             update_weather.fetch_forecast_for_state("Delhi", 28.7041, 77.1025, max_retries=3)
 
 
+@pytest.mark.parametrize("retry_after, recovers, expected_wait", [
+    ("3", True, 3), (None, False, 60), ("3600", False, None),
+    ("Thu, 03 Dec 2099 00:00:00 GMT", False, None),
+])
+def test_provider_quota_is_shared_across_states(retry_after, recovers, expected_wait):
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    limited = urllib.error.HTTPError("https://api.open-meteo.com", 429, "Too Many Requests", headers, None)
+    response = MockHttpResponse(_make_daily_fixture())
+    requests = [response, limited, response, response] if recovers else [response, limited, limited]
+    with patch.dict(update_weather.STATE_COORDS, {"A": (1, 1), "B": (2, 2), "C": (3, 3)}, clear=True), \
+         patch("urllib.request.urlopen", side_effect=requests) as fetch, patch("time.sleep") as sleep:
+        summary = update_weather.update_weather(session=MagicMock(), today=date(2026, 12, 3))
+    waits = [c.args[0] for c in sleep.call_args_list if c.args != (0.5,)]
+    assert waits == ([] if expected_wait is None else [expected_wait])
+    if recovers:
+        assert summary["successful_states"] == ["A", "B", "C"]
+        assert summary["status"] == "success"
+    else:
+        assert summary["successful_states"] == ["A"]
+        assert summary["failed_states"] == ["B", "C"]
+        assert summary["status"] == "partial_success"
+        assert summary["reason"] == "provider_rate_limited"
+        assert fetch.call_count == (2 if expected_wait is None else 3)
+
+
 def test_update_weather_null_filtering_and_buffer():
     """
     Verify update_weather discards any day containing nulls in any weather column

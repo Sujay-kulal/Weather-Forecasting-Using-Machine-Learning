@@ -1,14 +1,53 @@
 import asyncio
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.main import lifespan
+from app.models import WeatherData
+from app.services import ingestion_service
 from app.services.ingestion_service import run_ingestion_with_lock
 from app.services.metrics_service import fill_missing_actuals
+
+
+def test_startup_weather_check_runs_in_enabled_scheduler(monkeypatch, startup_weather_check):
+    monkeypatch.setenv("ENABLE_INGESTION_SCHEDULER", "true")
+
+    async def start():
+        with patch("app.main.init_db"), patch("app.main.check_connection", return_value=True):
+            async with lifespan(FastAPI()):
+                assert startup_weather_check.wait(2)
+
+    asyncio.run(start())
+
+
+@pytest.mark.parametrize("hour, expected_calls", [(5, 0), (8, 1)])
+def test_startup_uses_the_last_due_seven_day_window(monkeypatch, hour, expected_calls):
+    now = datetime(2026, 12, 3, hour, tzinfo=ingestion_service.INDIA_TZ)
+    sessions = sessionmaker(bind=create_engine("sqlite://"))
+    with sessions.begin() as session:
+        WeatherData.__table__.create(session.connection())
+        for state in ("Karnataka", "Kerala"):
+            for lag in range(1, 9):
+                # A district record cannot complete the statewide window.
+                district = "Bengaluru" if state == "Karnataka" and lag == 1 else ""
+                session.add(WeatherData(state=state, district=district, location="",
+                                        date=now.date() - timedelta(days=lag), temp_min=20,
+                                        temp_max=30, temp_avg=25, rainfall=1, humidity=50))
+    monkeypatch.setattr(ingestion_service, "SessionLocal", sessions)
+    monkeypatch.setattr(ingestion_service.update_weather, "STATE_COORDS", {"Karnataka": (), "Kerala": ()})
+    with patch.object(ingestion_service, "datetime") as clock, patch.object(ingestion_service, "run_ingestion_with_lock") as ingest:
+        clock.now.return_value = now
+        ingestion_service.catch_up_missed_ingestion()
+        assert ingest.call_count == expected_calls
+        if expected_calls:
+            ingest.assert_called_once_with(days_back=30)
 
 
 @pytest.mark.parametrize("flag_value", ["true", "True", "1", "yes", "YES"])

@@ -6,7 +6,8 @@ import math
 import argparse
 import urllib.request
 import urllib.error
-from datetime import datetime, date
+from datetime import datetime, date, timezone
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 from typing import Optional
 from pathlib import Path
@@ -21,6 +22,8 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 logger = logging.getLogger("update_weather")
+
+MAX_RATE_LIMIT_WAIT = 120  # seconds, within the hosted ingestion request timeout
 
 STATE_COORDS = {
     'Andhra Pradesh': (15.9129, 79.7400),
@@ -80,11 +83,26 @@ def fetch_forecast_for_state(state: str, lat: float, lon: float, days_back: int 
                 data = json.loads(resp.read().decode("utf-8"))
                 return data
         except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                raise  # The provider quota is shared across all states in this run.
             logger.warning(f"[{state}] Attempt {attempt}/{max_retries} failed: {e}")
             if attempt == max_retries:
                 logger.error(f"[{state}] All {max_retries} attempts failed.")
                 raise
             time.sleep(2 ** attempt)
+
+
+def rate_limit_delay(error: urllib.error.HTTPError) -> float:
+    """Read Retry-After as seconds or an HTTP date. Use one minute if absent."""
+    value = (error.headers.get("Retry-After", "") if error.headers else "").strip()
+    if value.isascii() and value.isdecimal():
+        return max(1, float(value))
+    try:
+        until = parsedate_to_datetime(value)
+        return max(1, (until - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return 60
+
 
 class IngestionSummary(dict):
     """
@@ -222,14 +240,27 @@ def update_weather(days_back: int = 7, session=None, today: Optional[date] = Non
     successful_states = []
     failed_states = []
     failed_state_errors = {}
+    waited_for_quota = False
+    rate_limited = False
 
     try:
-        for state, coords in STATE_COORDS.items():
+        for index, (state, coords) in enumerate(STATE_COORDS.items()):
             try:
                 if not isinstance(coords, (tuple, list)) or len(coords) != 2:
                     raise ValueError(f"Invalid coordinate configuration for state '{state}': {coords!r}")
                 lat, lon = coords
-                data = fetch_forecast_for_state(state, lat, lon, days_back=days_back)
+                try:
+                    data = fetch_forecast_for_state(state, lat, lon, days_back=days_back)
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 429 or waited_for_quota:
+                        raise
+                    delay = rate_limit_delay(exc)
+                    if delay > MAX_RATE_LIMIT_WAIT:
+                        raise
+                    waited_for_quota = True
+                    logger.warning("Open-Meteo rate limit reached. Waiting %.0f seconds before retrying.", delay)
+                    time.sleep(delay)
+                    data = fetch_forecast_for_state(state, lat, lon, days_back=days_back)
                 buffer = parse_completed_days(data, state, cutoff_today)
                 if not buffer:
                     raise ValueError(f"No complete historical days returned for '{state}'.")
@@ -256,9 +287,16 @@ def update_weather(days_back: int = 7, session=None, today: Optional[date] = Non
 
                 message = "Could not write weather data." if isinstance(exc, SQLAlchemyError) else str(exc)
                 error_detail = f"{type(exc).__name__}: {message}"
-                logger.error(f"[{state}] Ingestion failed: {error_detail}. Continuing to next state.")
+                logger.error(f"[{state}] Ingestion failed: {error_detail}.")
                 failed_states.append(state)
                 failed_state_errors[state] = error_detail
+                if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
+                    rate_limited = True
+                    for pending in list(STATE_COORDS)[index + 1:]:
+                        failed_states.append(pending)
+                        failed_state_errors[pending] = "Deferred because Open-Meteo rate-limited this run."
+                    logger.warning("Deferring remaining locations until the next ingestion run.")
+                    break
 
             finally:
                 time.sleep(0.5)
@@ -284,6 +322,8 @@ def update_weather(days_back: int = 7, session=None, today: Optional[date] = Non
             "failed_state_errors": failed_state_errors,
             "errors": failed_state_errors,
         })
+        if rate_limited:
+            summary["reason"] = "provider_rate_limited"
         logger.info(
             f"Weather update completed with status '{status}': "
             f"{len(successful_states)} succeeded, {len(failed_states)} failed, "

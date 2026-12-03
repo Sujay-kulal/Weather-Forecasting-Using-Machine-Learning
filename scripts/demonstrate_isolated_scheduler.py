@@ -213,7 +213,8 @@ def run_isolated_demonstration(demo_db_url: Optional[str] = None):
             # Save original application bindings
             orig_app_engine = app_db.engine
             orig_app_session_local = app_db.SessionLocal
-            orig_main_engine = app_main.engine
+            orig_ingest_engine = ingestion_service.engine
+            orig_startup_check = app_main.catch_up_missed_ingestion
             orig_main_init_db = app_main.init_db
             orig_main_check_conn = app_main.check_connection
             orig_ingest_session_local = ingestion_service.SessionLocal
@@ -223,7 +224,10 @@ def run_isolated_demonstration(demo_db_url: Optional[str] = None):
             # Patch application bindings to the isolated disposable engine
             app_db.engine = isolated_engine
             app_db.SessionLocal = IsolatedSessionLocal
-            app_main.engine = isolated_engine
+            ingestion_service.engine = isolated_engine
+            # The harness invokes the daily job itself against an empty schema.
+            # Do not race that invocation with automatic startup recovery.
+            app_main.catch_up_missed_ingestion = lambda: None
             app_main.init_db = lambda: Base.metadata.create_all(bind=isolated_engine)
             app_main.check_connection = lambda: True
             ingestion_service.SessionLocal = IsolatedSessionLocal
@@ -287,7 +291,8 @@ def run_isolated_demonstration(demo_db_url: Optional[str] = None):
                 # Restore original bindings
                 app_db.engine = orig_app_engine
                 app_db.SessionLocal = orig_app_session_local
-                app_main.engine = orig_main_engine
+                ingestion_service.engine = orig_ingest_engine
+                app_main.catch_up_missed_ingestion = orig_startup_check
                 app_main.init_db = orig_main_init_db
                 app_main.check_connection = orig_main_check_conn
                 ingestion_service.SessionLocal = orig_ingest_session_local
