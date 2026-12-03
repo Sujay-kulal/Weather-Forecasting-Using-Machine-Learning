@@ -3,14 +3,16 @@ Ingestion service managing the scheduled/admin weather ingestion job
 with PostgreSQL advisory locks, exception handling, and cache invalidation.
 """
 import logging
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, time, timedelta
 from typing import Optional
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import Engine, URL
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 from app.database import SessionLocal, engine
+from app.models import WeatherData
 from app.services.prediction_cache import clear_forecast_cache
 import update_weather
 
@@ -18,6 +20,8 @@ logger = logging.getLogger("ingestion_service")
 
 # 64-bit integer advisory lock identifier for weather ingestion
 ADVISORY_LOCK_ID = 84729103859
+INGESTION_TIME = time(6, 30)
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
 _last_ingested_at: Optional[datetime] = None
 
@@ -48,6 +52,28 @@ def _ingestion_engine() -> Engine:
 def get_last_ingested_at() -> Optional[datetime]:
     global _last_ingested_at
     return _last_ingested_at
+
+
+def catch_up_missed_ingestion() -> None:
+    """Recover a missed daily refresh when a scheduler-enabled API starts."""
+    now = datetime.now(INDIA_TZ)
+    cutoff = now.date()
+    if now.time() < INGESTION_TIME:
+        cutoff -= timedelta(days=1)  # Today's 06:30 run is still ahead.
+    states = tuple(update_weather.STATE_COORDS)
+    with SessionLocal() as session:
+        # The statewide key is unique per (state, date), so a gap in any
+        # state's seven-day input window reduces this count.
+        stored = session.scalar(select(func.count()).select_from(WeatherData).where(
+            WeatherData.state.in_(states), WeatherData.district == "", WeatherData.location == "",
+            WeatherData.date >= cutoff - timedelta(days=7), WeatherData.date < cutoff,
+        ))
+    if stored == 7 * len(states):
+        logger.info("Startup check: statewide weather is current through %s.", cutoff - timedelta(days=1))
+        return
+    logger.info("Startup check: missing statewide observations. Refreshing the past 30 days.")
+    run_ingestion_with_lock(days_back=30)
+
 
 def run_ingestion_with_lock(days_back: int = 7, today: Optional[date] = None) -> update_weather.IngestionSummary:
     """

@@ -6,6 +6,54 @@ async function openModule(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Main Navigation" }).getByRole("button", { name, exact: true }).click();
 }
 
+test("selects any day in the latest seven-day forecast from the date picker", async ({ page }) => {
+  await page.goto("/");
+  const recent = page.waitForResponse(response => response.url().includes("/api/weather/Karnataka/recent?"));
+  await page.locator("#forecast-state-select").selectOption("Karnataka");
+  const { records } = await (await recent).json();
+  const lastObservation = records[records.length - 1].date;
+  const daysAfterLastObservation = (days: number) => {
+    const day = new Date(`${lastObservation}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+  };
+  const latestStart = daysAfterLastObservation(2);
+  const lastDay = daysAfterLastObservation(8);
+  const date = page.locator("#forecast-target-date");
+  const generate = page.getByRole("button", { name: "Generate 7-Day Forecast" });
+  await expect(date).toHaveValue(latestStart);
+  await expect(date).toHaveAttribute("max", lastDay);
+
+  await date.fill(daysAfterLastObservation(9));
+  await expect(date).toHaveAttribute("aria-invalid", "true");
+  await expect(date).toHaveAccessibleDescription(new RegExp(`Choose ${lastDay} or earlier`));
+  await expect(generate).toBeDisabled();
+
+  await date.fill(daysAfterLastObservation(3));
+  await expect(date).toHaveAccessibleDescription(/is Day 2/);
+  const forecast = page.waitForResponse(response => response.url().endsWith("/api/predict"));
+  await generate.click();
+  const response = await forecast;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON().forecast_date).toBe(latestStart);
+  const days = page.locator(".horizon-day-card");
+  await expect(days).toHaveCount(7);
+  await expect(days.nth(1)).toHaveAttribute("aria-pressed", "true");
+
+  for (let index = 0; index < 7; index++) {
+    await date.fill(daysAfterLastObservation(2 + index));
+    await expect(days.nth(index)).toHaveAttribute("aria-pressed", "true");
+  }
+
+  // Earlier dates can still start their own historical forecast.
+  const earlier = daysAfterLastObservation(1);
+  await date.fill(earlier);
+  const history = page.waitForResponse(response => response.url().endsWith("/api/predict"));
+  await generate.click();
+  expect((await history).request().postDataJSON().forecast_date).toBe(earlier);
+  await expect(days.first()).toHaveAttribute("aria-pressed", "true");
+});
+
 test("serves forecasts and saved history across all six modules", async ({ page }, info) => {
   const clientErrors: string[] = [];
   page.on("pageerror", (error) => clientErrors.push(error.message));

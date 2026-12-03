@@ -115,8 +115,7 @@ export interface ForecastPageProps {
 export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps = {}) {
   const states = useFetch(getStates, []);
   const [state, setState] = useState(selectedState || "");
-  const [date, setDate] = useState("");
-  const [dateTouched, setDateTouched] = useState(false);
+  const [chosenDate, setChosenDate] = useState<string | null>(null);
   const [previewRainfall, setPreviewRainfall] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<PredictionResponse | null>(null);
@@ -126,7 +125,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
   useEffect(() => {
     if (selectedState && selectedState !== state) {
       setState(selectedState);
-      setDateTouched(false);
+      setChosenDate(null);
       setResult(null);
       setPredictError(null);
       setSelectedDayIndex(0);
@@ -143,21 +142,37 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
   const recentRecords = recent.data?.state === state ? recent.data.records : [];
   const latest = recentRecords.length > 0 ? recentRecords[recentRecords.length - 1] : null;
 
-  const latestDate = latest?.date;
-  useEffect(() => {
-    if (!dateTouched) setDate(latestDate ? shiftDate(latestDate, 2) : "");
-  }, [latestDate, dateTouched]);
+  // Day one uses observations ending two calendar days before the start date.
+  const latestWeek = latest
+    ? Array.from({ length: 7 }, (_, index) => shiftDate(latest.date, 2 + index))
+    : [];
+  const latestStart = latestWeek[0] ?? "";
+  const latestEnd = latestWeek[6] ?? "";
+  const date = chosenDate ?? latestStart;
+  const dayInLatestWeek = latestWeek.indexOf(date);
+  const forecastStart = dayInLatestWeek >= 0 ? latestStart : date;
+  const dateTooLate = Boolean(latestEnd && date > latestEnd);
+  const canSubmit = Boolean(state && latestStart && date && !dateTooLate);
 
-  const canSubmit = Boolean(state && date);
+  let dateHint = "Select a state to see the available forecast dates.";
+  if (latest) {
+    dateHint = `The latest forecast covers ${latestStart} through ${latestEnd}.`;
+    if (dateTooLate) dateHint += ` Choose ${latestEnd} or earlier.`;
+    if (dayInLatestWeek >= 0) dateHint += ` ${date} is Day ${dayInLatestWeek + 1}.`;
+  } else if (state) {
+    if (recent.error) dateHint = "Retry loading the weather history below to get the forecast dates.";
+    else if (recent.loading) dateHint = "Loading weather observations…";
+    else dateHint = "No weather observations are available for this state.";
+  }
 
   async function requestPrediction() {
     if (!canSubmit) return;
     setSubmitting(true);
     setPredictError(null);
     setResult(null);
-    setSelectedDayIndex(0);
+    setSelectedDayIndex(Math.max(0, dayInLatestWeek));
     try {
-      const prediction = await predict(state, date, undefined, undefined, previewRainfall);
+      const prediction = await predict(state, forecastStart, undefined, undefined, previewRainfall);
       setResult(prediction);
     } catch (err) {
       setPredictError((err as ApiError).message);
@@ -220,8 +235,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                   onChange={(e) => {
                     setState(e.target.value);
                     onSelectState?.(e.target.value);
-                    setDate("");
-                    setDateTouched(false);
+                    setChosenDate(null);
                     setResult(null);
                     setPredictError(null);
                     setSelectedDayIndex(0);
@@ -242,27 +256,33 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
 
             <label className="field">
               <span>
-                <span>2. Forecast Target Date</span>
+                <span>Forecast date</span>
                 <span style={{ color: "var(--danger)" }}>*</span>
               </span>
               <input
                 id="forecast-target-date"
                 name="targetDate"
                 type="date"
-                disabled={submitting}
+                disabled={submitting || !latestStart}
+                max={latestEnd || undefined}
+                aria-describedby="forecast-date-hint"
+                aria-invalid={dateTooLate || undefined}
                 value={date}
                 onChange={(e) => {
-                  setDate(e.target.value);
-                  setDateTouched(true);
-                  setResult(null);
+                  const nextDate = e.target.value;
+                  const dayIndex = latestWeek.indexOf(nextDate);
+                  setChosenDate(nextDate);
+                  if (dayIndex >= 0 && result?.forecast_date === latestStart) {
+                    setSelectedDayIndex(dayIndex);
+                  } else {
+                    setResult(null);
+                  }
                   setPredictError(null);
                 }}
                 required
               />
-              <span className="hint">
-                {latest
-                  ? `Latest stored day is ${latest.date}. The forecast starts two days later so the model can use that record.`
-                  : "Select a state to find the latest stored weather."}
+              <span id="forecast-date-hint" className="hint" aria-live="polite">
+                {dateHint}
               </span>
             </label>
 
@@ -332,8 +352,8 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
 
           {!submitting && !predictError && !result && (
             <EmptyNote
-              title="Awaiting Configuration"
-              hint="Choose a state and target date from the left configuration panel, then click 'Generate 7-Day Forecast'."
+              title="Choose a state and forecast date"
+              hint="Select Generate 7-Day Forecast to see the daily predictions."
             />
           )}
 
@@ -342,7 +362,10 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
               <p>Rule-based estimates are unavailable for this forecast.</p>
               <ol>
                 {result.predicted_temp_avg.map((temp, i) => (
-                  <li key={i}>{prettyDate(shiftDate(result.forecast_date, i))} · {temp.toFixed(1)} °C</li>
+                  <li key={i} aria-current={i === selectedDayIndex ? "date" : undefined}>
+                    {i === selectedDayIndex && <strong>Selected day · </strong>}
+                    {prettyDate(shiftDate(result.forecast_date, i))} · {temp.toFixed(1)} °C
+                  </li>
                 ))}
               </ol>
             </div>

@@ -62,6 +62,10 @@ jobs:
             curl --silent --show-error --connect-timeout 10 --max-time 600 \
               --header @- --request POST --output "$response_file" \
               --write-out '%{http_code}' "$API_ORIGIN/admin/ingest?days_back=$INGEST_DAYS_BACK")
+          if jq -e '(.detail.reason // .reason) == "provider_rate_limited"' "$response_file" > /dev/null 2>&1; then
+            echo "::error::Open-Meteo is rate-limiting the weather service. Ingestion deferred the remaining locations."
+            exit 1
+          fi
           if [[ "$status" != 200 ]]; then
             echo "Ingestion returned HTTP $status."
             exit 1

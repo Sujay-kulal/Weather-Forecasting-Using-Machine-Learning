@@ -21,7 +21,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import check_connection, init_db
 from app.routes import admin, health, location_weather, prediction, weather
-from app.services.ingestion_service import run_ingestion_with_lock
+from app.services.ingestion_service import (
+    INDIA_TZ, INGESTION_TIME, catch_up_missed_ingestion, run_ingestion_with_lock,
+)
 from app.services.metrics_service import fill_missing_actuals
 
 logging.basicConfig(level=logging.INFO,
@@ -56,10 +58,12 @@ async def lifespan(app: FastAPI):
     # Start APScheduler: only when explicitly enabled via ENABLE_INGESTION_SCHEDULER
     scheduler_enabled = os.environ.get("ENABLE_INGESTION_SCHEDULER", "false").strip().lower() in ("true", "1", "yes")
     if scheduler_enabled:
-        scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
+        scheduler = BackgroundScheduler(timezone=INDIA_TZ)
+        scheduler.add_job(catch_up_missed_ingestion, trigger="date", id="startup_weather_check",
+                          misfire_grace_time=None)
         scheduler.add_job(
             run_ingestion_with_lock,
-            trigger=CronTrigger(hour=6, minute=30, timezone="Asia/Kolkata"),
+            trigger=CronTrigger(hour=INGESTION_TIME.hour, minute=INGESTION_TIME.minute, timezone=INDIA_TZ),
             id="daily_weather_ingest",
             max_instances=1,
             coalesce=True,

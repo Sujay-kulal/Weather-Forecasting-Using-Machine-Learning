@@ -81,6 +81,12 @@ without updated data. Use the ingestion script to pull latest observations:
 python update_weather.py
 ```
 
+With `ENABLE_INGESTION_SCHEDULER=true`, the API refreshes weather each day at
+06:30 IST. On startup it checks the seven statewide observation dates due at
+the last scheduled run. If any are missing, it fetches the past 30 days in the
+background and inserts missing records. To run that recovery manually from
+the backend directory, use `python update_weather.py --days-back 30`.
+
 ## 6. Start the API
 
 ```bash
