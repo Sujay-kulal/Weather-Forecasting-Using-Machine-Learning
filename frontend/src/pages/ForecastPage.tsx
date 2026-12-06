@@ -547,7 +547,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                   />
                   <StatChip
                     icon={<DropletIcon />}
-                    label="Relative Humidity"
+                    label="Rule-based relative humidity"
                     value={`${currentDay.humidity.toFixed(0)} %`}
                   />
                   <StatChip
@@ -624,8 +624,8 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                   <th className="num">ML average temperature</th>
                   <th className="num">ML rainfall{result.rainfall_ml_status === "research_preview" ? " (research preview)" : ""}</th>
                   <th className="num">ML rain chance (&gt;0.1 mm)</th>
-                  <th className="num">Range (Min–Max)</th>
-                  <th className="num">Humidity</th>
+                  <th className="num">Rule-based low–high</th>
+                  <th className="num">Rule-based humidity</th>
                   <th className="num">Rule-based rain estimate</th>
                   <th className="num">Feels Like</th>
                   <th>Rule-based advisory</th>
@@ -665,6 +665,39 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
               </tbody>
             </table>
           </div>
+        </Card>
+      )}
+
+      {result && (
+        <Card title="Humidity, daily lows and highs, and hot-day probability"
+          subtitle="Experimental statewide ML forecasts">
+          {result.weather_targets_status === "research_preview" && dailyForecasts.length > 0 ? (
+            <>
+              <p>A hot day exceeds the local threshold shown for that date, the 90th percentile of daily highs for the state and month in the training data. Probabilities are withheld for lead times that missed the evaluation criteria.</p>
+              <div className="table-wrap">
+                <table aria-label="Experimental weather forecasts">
+                  <thead><tr>
+                    <th>Date</th><th>Humidity (%)</th><th>Low (°C)</th><th>High (°C)</th>
+                    <th>Hot-day threshold (°C)</th><th>Chance of a hot day</th>
+                  </tr></thead>
+                  <tbody>{dailyForecasts.map(day => (
+                    <tr key={day.date}>
+                      <th scope="row">{prettyDate(day.date)}</th>
+                      <td>{day.ml_humidity_pct?.toFixed(1) ?? "—"}</td>
+                      <td>{day.ml_low_c?.toFixed(1) ?? "—"}</td>
+                      <td>{day.ml_high_c?.toFixed(1) ?? "—"}</td>
+                      <td>{day.hot_day_threshold_c?.toFixed(2) ?? "—"}</td>
+                      <td>{day.ml_hot_day_probability == null ? "Withheld" : `${(100 * day.ml_hot_day_probability).toFixed(0)}%`}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <p>{result.weather_targets_status === "invalid_history"
+              ? "These forecasts require seven consecutive days of valid statewide observations."
+              : "Experimental humidity, low/high and hot-day forecasts are unavailable."}</p>
+          )}
         </Card>
       )}
 

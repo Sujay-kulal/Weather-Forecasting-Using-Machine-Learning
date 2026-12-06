@@ -24,6 +24,11 @@ class PredictionRequest(BaseModel):
 
 # ----------------------------- responses -----------------------------
 class DayForecast(BaseModel):
+    ml_humidity_pct: float | None = Field(None, ge=0, le=100, description="Experimental predicted daily relative humidity (%)")
+    ml_low_c: float | None = Field(None, description="Experimental predicted daily minimum temperature (°C)")
+    ml_high_c: float | None = Field(None, description="Experimental predicted daily maximum temperature (°C)")
+    ml_hot_day_probability: float | None = Field(None, ge=0, le=1, description="Probability of exceeding the state/month high-temperature threshold, when eligible")
+    hot_day_threshold_c: float | None = Field(None, description="90th percentile of training-period daily highs for this state and target month (°C)")
     day: int = Field(..., description="Horizon day index 1 to 7")
     date: date_type = Field(..., description="Forecast date (YYYY-MM-DD)")
     temp_avg: float = Field(..., description="Predicted average temperature in deg C")
@@ -48,6 +53,7 @@ class DayForecast(BaseModel):
 
 
 class PredictionResponse(BaseModel):
+    weather_targets_status: Literal["research_preview", "model_unavailable", "invalid_history", "inference_error"] = "model_unavailable"
     rainfall_ml_status: Literal["available", "research_preview", "amount_withheld", "model_unavailable", "inference_error", "invalid_history"] = "model_unavailable"
     state: str
     district: str = ""

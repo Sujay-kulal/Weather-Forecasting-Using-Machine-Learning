@@ -101,6 +101,10 @@ The v3 model predicts daily average temperature for each of 7 forecast horizons 
 
 A second LightGBM model provides calibrated binary probabilities for >0.1 mm rainfall per horizon. Rainfall amounts are withheld by default because RMSE gain (+0.083 mm, 0.85%) missed the pre-registered 1% independent release threshold. See [`docs/RAINFALL_EVALUATION.md`](docs/RAINFALL_EVALUATION.md) for full methodology.
 
+### Humidity, daily temperatures and hot days
+
+Generate a statewide forecast to see the experimental seven-day humidity, low and high temperature estimates below the daily forecast details. The table also shows the local hot-day threshold. All seven probability estimates are withheld under the current validation policy. [Model evaluation and reproduction instructions](docs/WEATHER_TARGETS.md)
+
 ---
 
 ## 7. Model Evaluation Results

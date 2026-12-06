@@ -89,6 +89,21 @@ test("serves forecasts and saved history across all six modules", async ({ page 
   await page.getByRole("button", { name: "Generate 7-Day Forecast" }).click();
   const preview = await (await previewResponse).json();
   expect(preview.rainfall_ml_status).toBe("research_preview");
+  expect(preview.weather_targets_status).toBe("research_preview");
+  const experimental = page.getByRole("table", { name: "Experimental weather forecasts" });
+  const forecastRows = experimental.locator("tbody tr");
+  await expect(forecastRows).toHaveCount(7);
+  for (const [i, day] of preview.daily_forecasts.entries()) {
+    expect(day.ml_humidity_pct).toBeGreaterThanOrEqual(0);
+    expect(day.ml_humidity_pct).toBeLessThanOrEqual(100);
+    expect(day.ml_high_c).toBeGreaterThanOrEqual(day.ml_low_c);
+    const cells = forecastRows.nth(i).getByRole("cell");
+    await expect(cells.nth(0)).toHaveText(day.ml_humidity_pct.toFixed(1));
+    await expect(cells.nth(1)).toHaveText(day.ml_low_c.toFixed(1));
+    await expect(cells.nth(2)).toHaveText(day.ml_high_c.toFixed(1));
+    await expect(cells.nth(3)).toHaveText(day.hot_day_threshold_c.toFixed(2));
+    await expect(cells.nth(4)).toHaveText(day.ml_hot_day_probability == null ? "Withheld" : `${(100 * day.ml_hot_day_probability).toFixed(0)}%`);
+  }
   await expect(page.getByRole("status").filter({ hasText: "Research preview" })).toBeVisible();
   const badges = page.locator(".forecast-rain-badge");
   await expect(badges.first()).toContainText(`${preview.daily_forecasts[0].ml_rainfall_mm.toFixed(2)} mm`);

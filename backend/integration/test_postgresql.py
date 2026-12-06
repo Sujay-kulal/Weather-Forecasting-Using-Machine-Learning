@@ -333,7 +333,7 @@ def test_live_metrics_use_issued_forecast_and_same_lag_for_persistence(pg_engine
 
 def test_rainfall_forecast_from_recorded_history(pg_engine, monkeypatch):
     from datetime import date
-    from app.services import rainfall
+    from app.services import rainfall, weather_targets
 
     migrate(pg_engine)
     fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/rainfall_karnataka.csv"
@@ -359,9 +359,20 @@ def test_rainfall_forecast_from_recorded_history(pg_engine, monkeypatch):
     origin = target - timedelta(days=1)
     history = list(source[source.date.between(origin - timedelta(days=7), origin - timedelta(days=1))].itertuples())
     expected = rainfall.predict_history(history, params["state"], origin, rainfall.loaded_bundle(), preview=True)
+    expected_extra = weather_targets.forecast(history, params["state"], origin, weather_targets.loaded_bundle())
+    assert preview["weather_targets_status"] == "research_preview"
     for i, (day, (amount, probability)) in enumerate(zip(preview["daily_forecasts"], expected, strict=True)):
         assert day["date"] == (target + timedelta(days=i)).isoformat()
         assert day["ml_rainfall_mm"] == amount and day["ml_rain_probability"] == probability
+        assert all(day[key] == value for key, value in expected_extra[i].items())
+    for name, status in [("forecast", "inference_error"), ("loaded_bundle", "model_unavailable")]:
+        with monkeypatch.context() as patch:
+            patch.setattr(weather_targets, name, Mock(side_effect=ValueError("test failure")))
+            result = client.post("/predict", json=params).json()
+            assert result["weather_targets_status"] == status
+            assert result["predicted_temp_avg"] == default["predicted_temp_avg"]
+            assert result["rainfall_ml_status"] == default["rainfall_ml_status"]
+            assert all(d[k] is None for d in result["daily_forecasts"] for k in expected_extra[0])
     for name, status in [("predict_history", "inference_error"), ("loaded_bundle", "model_unavailable")]:
         with monkeypatch.context() as patch:
             patch.setattr(rainfall, name, Mock(side_effect=ValueError("test failure")))
@@ -384,5 +395,6 @@ def test_rainfall_forecast_from_recorded_history(pg_engine, monkeypatch):
         db.commit()
     invalid = client.post("/predict", json=dict(params, preview_rainfall_candidate=True)).json()
     assert invalid["rainfall_ml_status"] == "invalid_history"
+    assert invalid["weather_targets_status"] == "invalid_history"
     assert all(d["ml_rainfall_mm"] is None and d["ml_rain_probability"] is None for d in invalid["daily_forecasts"])
     assert client.post("/predict", json=dict(params, forecast_date="9999-12-31")).status_code == 422

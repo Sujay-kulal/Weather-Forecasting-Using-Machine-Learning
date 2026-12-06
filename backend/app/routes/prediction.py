@@ -24,7 +24,7 @@ from app.services.metrics_service import rolling_live_metrics
 from app.services.prediction_store import upsert_prediction
 from app.services.resolve_location import resolve_location
 from app.services.temperature import round_temperature
-from app.services import rainfall
+from app.services import rainfall, weather_targets
 from app.services.feature_service import REQUIRED_HISTORY
 from app.services.prediction_cache import prediction_cache as prediction_cache
 
@@ -137,6 +137,22 @@ def predict(request: PredictionRequest, req: Request, db: Session = Depends(get_
             logger.exception("Rainfall inference failed for %s", canonical)
             rainfall_status = "inference_error"
 
+    try:
+        target_bundle = weather_targets.loaded_bundle()
+    except Exception:
+        logger.exception("Weather targets artifact could not be loaded")
+        target_status = "model_unavailable"
+    else:
+        try:
+            values = weather_targets.forecast(history, canonical, asof, target_bundle)
+            daily_forecasts = [day.model_copy(update=fields) for day, fields in zip(daily_forecasts, values, strict=True)]
+            target_status = "research_preview"
+        except rainfall.InvalidRainfallHistory:
+            target_status = "invalid_history"
+        except Exception:
+            logger.exception("Weather targets inference failed for %s", canonical)
+            target_status = "inference_error"
+
     last_record = history[0]
     last_known = {
         "date": str(last_record.date),
@@ -148,6 +164,7 @@ def predict(request: PredictionRequest, req: Request, db: Session = Depends(get_
     }
 
     return PredictionResponse(
+        weather_targets_status=target_status,
         rainfall_ml_status=rainfall_status,
         state=canonical,
         district="",
