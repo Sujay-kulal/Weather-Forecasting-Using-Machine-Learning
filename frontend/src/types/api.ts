@@ -95,6 +95,11 @@ export interface LastKnown {
 }
 
 export interface DayForecast {
+  ml_humidity_pct?: number | null;
+  ml_low_c?: number | null;
+  ml_high_c?: number | null;
+  ml_hot_day_probability?: number | null;
+  hot_day_threshold_c?: number | null;
   ml_rainfall_mm?: number | null;
   ml_rain_probability?: number | null;
   day: number;
@@ -114,6 +119,7 @@ export interface DayForecast {
 }
 
 export interface PredictionResponse {
+  weather_targets_status?: "research_preview" | "model_unavailable" | "invalid_history" | "inference_error";
   rainfall_ml_status?: "available" | "research_preview" | "amount_withheld" | "model_unavailable" | "inference_error" | "invalid_history";
   state: string;
   district?: string;
