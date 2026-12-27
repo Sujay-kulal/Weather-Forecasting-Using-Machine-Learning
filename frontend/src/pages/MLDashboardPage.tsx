@@ -62,7 +62,7 @@ const FEATURE_TAXONOMY: FeatureCategorySpec[] = [
     count: 2,
     features: ["Season", "State"],
     rationale:
-      "Categorical state indicators (36 monitored Indian regions) and India Meteorological Department (IMD) calendar seasons enable the model to calibrate distinct agro-climatic baseline offsets.",
+      "Categorical state indicators (33 model-supported Indian states and union territories) and India Meteorological Department (IMD) calendar seasons enable the model to calibrate distinct agro-climatic baseline offsets.",
   },
 ];
 
@@ -139,15 +139,15 @@ const API_ENDPOINTS: ApiEndpointSpec[] = [
     params: "day: int (1..7, def: 1), date: YYYY-MM-DD (opt)",
     returnType: "Record<string, number>",
     description:
-      "Returns nationwide predicted temperatures across all 36 states and union territories for a selected horizon day.",
+      "Returns statewide predicted temperatures across the 33 model-supported Indian states and union territories for a selected horizon day.",
   },
   {
     method: "POST",
     path: "/predict",
-    params: "{ state, forecast_date, district?, location? }",
+    params: "{ state, forecast_date, preview_rainfall_candidate? }",
     returnType: "PredictionResponse",
     description:
-      "Generates full 7-day multi-output temperature trajectory, diurnal range, meteorological summary, and calibrated uncertainty bounds.",
+      "Generates 7-day multi-output temperature forecasts, calibrated rain probabilities (days 1–6), optional experimental rainfall amounts, and rule-based summaries.",
   },
   {
     method: "GET",
@@ -159,19 +159,35 @@ const API_ENDPOINTS: ApiEndpointSpec[] = [
   },
   {
     method: "GET",
+    path: "/predictions",
+    params: "limit: int (def: 50), offset: int, state?, model_version?, q?",
+    returnType: "PredictionsResponse",
+    description:
+      "Queries stored prediction audit logs from PostgreSQL with pagination, state/version filtering, and search.",
+  },
+  {
+    method: "GET",
     path: "/weather/{state}/recent",
-    params: "state: str, days: int (def: 30), district?, location?",
+    params: "state: str, days: int (1–60, def: 14)",
     returnType: "WeatherResponse",
     description:
-      "Fetches recent historical daily ground truth observations (max, avg, min, humidity, rainfall) from PostgreSQL storage.",
+      "Fetches recent historical daily ground truth observations from PostgreSQL. District and location series use /weather/{state}/{district}/recent and /weather/{state}/{district}/{location}/recent.",
   },
   {
     method: "GET",
     path: "/weather/{state}",
-    params: "state: str, limit: int (def: 100), offset: int (def: 0)",
+    params: "state: str, limit: int (def: 100), offset: int (def: 0), start_date?, end_date?",
     returnType: "WeatherResponse",
     description:
-      "Queries historical statewide weather time-series records supporting chronological pagination and statistical analysis. District and location observations accessible via /weather/{state}/{district}/{location}.",
+      "Queries historical statewide weather time-series records supporting chronological pagination and date filters. District and location observations use /weather/{state}/{district}/{location}.",
+  },
+  {
+    method: "GET",
+    path: "/metrics/live",
+    params: "None",
+    returnType: "LiveMetricsResponse",
+    description:
+      "Computes rolling 30-day prospective Day-1 MAE per model version against persistence on verified actual outcomes.",
   },
   {
     method: "GET",
@@ -232,17 +248,17 @@ export function MLDashboardPage() {
       )}
 
       {/* ---- Hero Stat Chips ---- */}
-      <div className="stat-chips">
+      <div className="stat-chips stat-chips-3">
         <StatChip
           icon={<ChipIcon />}
           label="Model Engine"
-          value={`${modelName} v3`}
+          value={modelData?.loaded_artifact_version ? `${modelName} (${modelData.loaded_artifact_version})` : `${modelName} v3`}
           sub="Multi-Output Regressor"
         />
         <StatChip
           icon={<TargetIcon />}
           label="Diagnostic MAE"
-          value={selected?.MAE !== undefined ? `±${selected.MAE.toFixed(2)}°C` : "—"}
+          value={selected?.MAE !== undefined ? `${selected.MAE.toFixed(2)}°C` : "—"}
           sub="Training-overlap (7-day horizon)"
         />
         <StatChip
@@ -329,9 +345,9 @@ export function MLDashboardPage() {
         </div>
 
         <p style={{ marginTop: 16, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-          Data flows unidirectionally from left to right: raw meteorological observations across 36 Indian states and
-          union territories are ingested and durably stored in <strong>PostgreSQL</strong>. The feature pipeline
-          constructs 20 lag, trend, and calendar embeddings strictly prior to prediction time. The{" "}
+          Data flows unidirectionally from left to right: raw meteorological observations across 33 model-supported
+          Indian states and union territories are ingested and durably stored in <strong>PostgreSQL</strong>. The
+          feature pipeline constructs 20 lag, trend, and calendar embeddings strictly prior to prediction time. The{" "}
           <strong>LightGBM</strong> regressor generates 7 simultaneous day horizons, which are exposed via{" "}
           <strong>FastAPI</strong> REST endpoints and visualized in this <strong>React 18</strong> enterprise platform.
         </p>
@@ -358,7 +374,7 @@ export function MLDashboardPage() {
                 <div className="feature-card-header">
                   <span className="feature-card-title">{group.category}</span>
                   <Badge variant="neutral">
-                    {count} {count === 1 ? "feature" : "features"}
+                    {`${count} ${count === 1 ? "feature" : "features"}`}
                   </Badge>
                 </div>
                 <div className="feature-tag-list">
@@ -426,88 +442,88 @@ export function MLDashboardPage() {
             Historical Diagnostic Evaluation Partitions
           </div>
           <div className="table-wrap">
-            <table>
+            <table className="table-compact">
               <thead>
                 <tr>
                   <th>Partition Stage</th>
                   <th>Date Range</th>
-                                    <th className="num">Records</th>
-                  <th>Pipeline Role & Leakage Barrier</th>
+                  <th className="num">Records</th>
+                  <th className="cell-wrap" style={{ minWidth: 240 }}>Pipeline Role &amp; Leakage Barrier</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td className="strong">
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <Badge variant="default">Training</Badge>
-                      Historical Train Partition
+                      <span>Historical Train Partition</span>
                     </span>
                   </td>
                   <td>
-                    <code>{trainPeriod[0]}</code> → <code>{trainPeriod[1]}</code>
+                    <code>{trainPeriod[0] ?? "—"}</code> → <code>{trainPeriod[1] ?? "—"}</code>
                   </td>
-                                    <td className="num">
+                  <td className="num">
                     {evalObj?.row_counts?.train ? evalObj.row_counts.train.toLocaleString() : "—"}
                   </td>
-                  <td>Training partition recorded by the diagnostic evaluation</td>
+                  <td className="cell-wrap" style={{ minWidth: 240 }}>Training partition recorded by the diagnostic evaluation</td>
                 </tr>
                 <tr style={{ background: "var(--bg-surface-subtle)" }}>
                   <td className="strong">
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <Badge variant="warning">Embargo</Badge>
-                      Target Window Buffer
+                      <span>Target Window Buffer</span>
                     </span>
                   </td>
-                  <td>
+                  <td className="cell-wrap">
                     Between training and calibration
                   </td>
-                                    <td className="num">—</td>
-                  <td>Eliminates 7-day target lookahead leakage between training cutoff and calibration</td>
+                  <td className="num">—</td>
+                  <td className="cell-wrap" style={{ minWidth: 240 }}>Eliminates 7-day target lookahead leakage between training cutoff and calibration</td>
                 </tr>
                 <tr>
                   <td className="strong">
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <Badge variant="info">Calibration</Badge>
-                      Residual Calibration Partition
+                      <span>Residual Calibration Partition</span>
                     </span>
                   </td>
                   <td>
                     <code>{calibrationPeriod[0] ?? "—"}</code> → <code>{calibrationPeriod[1] ?? "—"}</code>
                   </td>
-                                    <td className="num">
+                  <td className="num">
                     {evalObj?.row_counts?.calibration
                       ? evalObj.row_counts.calibration.toLocaleString()
                       : "—"}
                   </td>
-                  <td>Evaluates residual distribution quantiles for conformal prediction interval bounds</td>
+                  <td className="cell-wrap" style={{ minWidth: 240 }}>Evaluates residual distribution quantiles for conformal prediction interval bounds</td>
                 </tr>
                 <tr style={{ background: "var(--bg-surface-subtle)" }}>
                   <td className="strong">
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <Badge variant="warning">Embargo</Badge>
-                      Evaluation Buffer
+                      <span>Evaluation Buffer</span>
                     </span>
                   </td>
-                  <td>
+                  <td className="cell-wrap">
                     Between calibration and diagnostic testing
                   </td>
-                                    <td className="num">—</td>
-                  <td>Separates the calibration dates from the diagnostic test dates</td>
+                  <td className="num">—</td>
+                  <td className="cell-wrap" style={{ minWidth: 240 }}>Separates the calibration dates from the diagnostic test dates</td>
                 </tr>
                 <tr>
                   <td className="strong">
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <Badge variant="success">Test</Badge>
-                      Diagnostic Test Partition
+                      <span>Diagnostic Test Partition</span>
                     </span>
                   </td>
                   <td>
-                    <code>{testPeriod[0]}</code> → <code>{testPeriod[1]}</code>
+                    <code>{testPeriod[0] ?? "—"}</code> → <code>{testPeriod[1] ?? "—"}</code>
                   </td>
-                                    <td className="num">
+                  <td className="num">
                     {evalObj?.row_counts?.test ? evalObj.row_counts.test.toLocaleString() : "—"}
                   </td>
-                  <td>Dates overlap the deployed artifact’s training window</td>
+                  <td className="cell-wrap" style={{ minWidth: 240 }}>Dates overlap the deployed artifact’s training window</td>
                 </tr>
               </tbody>
             </table>
@@ -528,13 +544,7 @@ export function MLDashboardPage() {
           >
             Anti-Leakage Safeguards
           </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: 14,
-            }}
-          >
+          <div className="safeguards-grid">
             {SAFEGUARDS.map((s, idx) => (
               <div
                 key={s.title}
@@ -575,14 +585,14 @@ export function MLDashboardPage() {
       >
         {/* Endpoints Table */}
         <div className="table-wrap">
-          <table>
+          <table className="table-compact">
             <thead>
               <tr>
-                <th style={{ width: 85 }}>Method</th>
+                <th style={{ width: 76 }}>Method</th>
                 <th>Endpoint Path</th>
-                <th>Parameters</th>
-                <th>Return Type</th>
-                <th>Description & Operational Scope</th>
+                <th className="cell-wrap">Parameters</th>
+                <th className="cell-wrap">Return Type</th>
+                <th className="cell-wrap">Description &amp; Operational Scope</th>
               </tr>
             </thead>
             <tbody>
@@ -595,7 +605,7 @@ export function MLDashboardPage() {
                     <code
                       style={{
                         fontFamily: "var(--font-mono)",
-                        fontSize: 12.5,
+                        fontSize: 12,
                         fontWeight: 600,
                         color: "var(--text-primary)",
                       }}
@@ -603,7 +613,7 @@ export function MLDashboardPage() {
                       {ep.path}
                     </code>
                   </td>
-                  <td>
+                  <td className="cell-wrap" style={{ minWidth: 150, maxWidth: 220 }}>
                     <code
                       style={{
                         fontFamily: "var(--font-mono)",
@@ -614,7 +624,7 @@ export function MLDashboardPage() {
                       {ep.params}
                     </code>
                   </td>
-                  <td>
+                  <td className="cell-wrap" style={{ minWidth: 130, maxWidth: 180 }}>
                     <code
                       style={{
                         fontFamily: "var(--font-mono)",
@@ -625,7 +635,7 @@ export function MLDashboardPage() {
                       {ep.returnType}
                     </code>
                   </td>
-                  <td style={{ fontSize: 12.5, color: "var(--text-secondary)", whiteSpace: "normal" }}>
+                  <td className="cell-wrap" style={{ fontSize: 12.5, color: "var(--text-secondary)", minWidth: 220 }}>
                     {ep.description}
                   </td>
                 </tr>
@@ -645,25 +655,23 @@ export function MLDashboardPage() {
         >
           <Card title="PostgreSQL Durability" icon={<DatabaseIcon />} subtitle="ACID Persistence & Auditability">
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Historical ground truth weather records across 36 Indian states and immutable prediction audit trails
-              are persisted in PostgreSQL. Relational schema constraints, foreign keys, and advisory locks guarantee
-              data integrity and resilience against concurrent ingestion failures.
+              Historical ground truth weather records across 33 model-supported Indian states (plus district/station
+              archives) and prediction audit trails are persisted in PostgreSQL with uniqueness constraints and advisory locks.
             </p>
           </Card>
 
-          <Card title="Caching & Concurrency" icon={<SlidersIcon />} subtitle="Sub-10ms Pipeline Execution">
+          <Card title="Caching & Concurrency" icon={<SlidersIcon />} subtitle="In-Memory Pipeline & Cache">
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              The serialized LightGBM v3 pipeline artifact is loaded into memory on FastAPI application startup.
-              Asynchronous request handling and vectorized scikit-learn transformers execute sub-10ms predictions
-              under concurrent client load.
+              The serialized LightGBM v3 pipeline artifact is loaded into memory once on FastAPI startup and paired with
+              feature-keyed response caching while preserving per-request audit logging.
             </p>
           </Card>
 
           <Card title="Continuous Model Validation" icon={<TargetIcon />} subtitle="Out-of-Time Quality Assurance">
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
               Operational predictions are continuously verified against real-world observations as new weather feeds
-              are ingested. Automated regression suites, strict hash verification (weather_model_v3.joblib), and temporal
-              splits eliminate data leakage and performance regressions.
+              are ingested. Automated regression suites, SHA-256 verification (weather_model_v3.joblib), and temporal
+              splits guard against data leakage and performance regressions.
             </p>
           </Card>
         </div>

@@ -4,6 +4,7 @@
  */
 import type {
   HealthResponse,
+  LiveMetricsResponse,
   ModelInfoResponse,
   PredictionResponse,
   PredictionsResponse,
@@ -139,18 +140,23 @@ export function predict(
 
 // ---------------- GET /predictions?limit=&offset= ----------------
 export function getPredictions(limit = 50, offset = 0,
-  filters: { state?: string; modelVersion?: string; search?: string } = {},
+  filters: { state?: string; modelVersion?: string; search?: string; signal?: AbortSignal } = {},
 ): Promise<PredictionsResponse> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (filters.state) params.set("state", filters.state);
   if (filters.modelVersion) params.set("model_version", filters.modelVersion);
   if (filters.search?.trim()) params.set("q", filters.search.trim());
-  return request<PredictionsResponse>(`/predictions?${params}`);
+  return request<PredictionsResponse>(`/predictions?${params}`, { signal: filters.signal });
 }
 
 // ---------------- GET /model-info ----------------
 export function getModelInfo(): Promise<ModelInfoResponse> {
   return request<ModelInfoResponse>("/model-info", { cache: "no-store" });
+}
+
+// ---------------- GET /metrics/live ----------------
+export function getLiveMetrics(signal?: AbortSignal): Promise<LiveMetricsResponse> {
+  return request<LiveMetricsResponse>("/metrics/live", { cache: "no-store", signal });
 }
 
 // ---------------- GET /forecast/all?day=&date= ----------------

@@ -13,6 +13,7 @@ import { setMockFetchOverride, resetMockFetchOverride } from "./mocks/useFetchMo
 import { Card, PageHead, ErrorBanner, EmptyNote, StatChip, Badge, Skeleton, Spinner } from "../src/components/ui";
 import { IndiaMap, getTempColor } from "../src/components/IndiaMap";
 import { IndiaMapPage } from "../src/pages/IndiaMapPage";
+import { MLDashboardPage } from "../src/pages/MLDashboardPage";
 import { WeatherHistoryPage } from "../src/pages/WeatherHistoryPage";
 import { ModelPerformancePage } from "../src/pages/ModelPerformancePage";
 import { PredictionHistoryPage } from "../src/pages/PredictionHistoryPage";
@@ -226,6 +227,55 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
     it("handles undefined/null temperature by returning neutral slate", () => {
       assert.strictEqual(getTempColor(undefined), "#94a3b8");
+    });
+  });
+
+  // ── 2.7 Four-Tab Regressions & Scientific Honesty ─────────────────────
+  describe("2.7 Dashboard Tab Accuracy & Benchmark Filtering", () => {
+    it("omits unavailable benchmark models when API only returns LightGBM, Climatology, and Persistence", () => {
+      setMockFetchOverride({
+        data: {
+          model_name: "LightGBM",
+          loaded_artifact_version: "weather_model_v3",
+          target: "next 7 days Temp_Avg (deg C)",
+          features: ["lag1_temp_avg", "State"],
+          train_period: ["2015-01-08", "2025-07-11"],
+          test_period: ["2025-10-19", "2026-10-18"],
+          metrics_status: "artifact_evaluated_training_overlap",
+          interval_status: "not_calibrated_for_current_artifact",
+          metrics: {
+            LightGBM: { MAE: 1.164, RMSE: 1.573, R2: 0.97 },
+            Climatology: { MAE: 1.395, RMSE: 1.852, R2: 0.958 },
+            Persistence: { MAE: 1.439, RMSE: 1.984, R2: 0.952 },
+          },
+        },
+        loading: false,
+        error: null,
+        retry: () => {},
+      });
+
+      const html = renderComponent(<ModelPerformancePage />);
+      assertContains(html, "LightGBM Multi-Output");
+      assertContains(html, "Climatology Reference");
+      assertContains(html, "Persistence Reference");
+      assertNotContains(html, "Random Forest (Tuned)");
+      assertNotContains(html, "Linear Regression");
+      assertContains(html, "Per-Horizon Breakdown Unavailable");
+    });
+
+    it("documents 33 model-supported states and accurate /predict request shape on ML Project Overview", () => {
+      const html = renderComponent(<MLDashboardPage />);
+      assertContains(html, "33 model-supported Indian states");
+      assertContains(html, "preview_rainfall_candidate?");
+      assertNotContains(html, "36 monitored Indian regions");
+      assertNotContains(html, "all 36 states");
+      assertNotContains(html, "sub-10ms");
+    });
+
+    it("renders clear state selection placeholder in Weather History", () => {
+      const html = renderComponent(<WeatherHistoryPage />);
+      assertContains(html, "Select a state first");
+      assertContains(html, "search-input-box");
     });
   });
 });

@@ -5,6 +5,7 @@ import {
   ComposedChart,
   Legend,
   Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -42,6 +43,21 @@ type SortOrder = "asc" | "desc";
 type ChartView = "temperature" | "hydrology" | "combined";
 
 const FETCH_PAGE_SIZE = 1000;
+const MAX_CHART_POINTS = 180;
+
+function sampleChartRecords(records: WeatherRecord[], maxPoints = MAX_CHART_POINTS): WeatherRecord[] {
+  if (records.length <= maxPoints) return records;
+  const sampled: WeatherRecord[] = [];
+  const step = (records.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = i === maxPoints - 1 ? records.length - 1 : Math.round(i * step);
+    const rec = records[idx];
+    if (rec && sampled[sampled.length - 1]?.date !== rec.date) {
+      sampled.push(rec);
+    }
+  }
+  return sampled;
+}
 
 function prettyDate(iso?: string | null): string {
   if (!iso) return "—";
@@ -156,11 +172,13 @@ export function WeatherHistoryPage() {
 
   const [records, setRecords] = useState<WeatherRecord[]>([]);
   const [total, setTotal] = useState(0);
+  const [seriesLatestDate, setSeriesLatestDate] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
+  const prevSeriesRef = useRef<string>("");
   const invalidDates = Boolean(startDate && endDate && startDate > endDate);
 
   const [sortKey, setSortKey] = useState<SortKey>("date");
@@ -185,6 +203,12 @@ export function WeatherHistoryPage() {
   // Strict useEffect data fetching with cancellation and zero render-time side effects
   useEffect(() => {
     setLoadingMore(false);
+    const seriesKey = `${state}::${district}::${location}`;
+    const seriesChanged = prevSeriesRef.current !== seriesKey;
+    prevSeriesRef.current = seriesKey;
+    if (seriesChanged) {
+      setSeriesLatestDate("");
+    }
     if (!state || invalidDates) {
       setRecords([]);
       setTotal(0);
@@ -198,8 +222,10 @@ export function WeatherHistoryPage() {
     async function fetchArchiveData() {
       setLoading(true);
       setError(null);
-      setRecords([]);
-      setTotal(0);
+      if (seriesChanged) {
+        setRecords([]);
+        setTotal(0);
+      }
       try {
         const resp = await getWeatherHistory(state, FETCH_PAGE_SIZE, 0, district, location, {
           startDate, endDate, signal: controller.signal,
@@ -207,6 +233,13 @@ export function WeatherHistoryPage() {
         if (!controller.signal.aborted) {
           setRecords(resp.records);
           setTotal(resp.count);
+          if (!startDate && !endDate && resp.records.length > 0) {
+            const maxDate = resp.records.reduce(
+              (best, r) => (r.date > best ? r.date : best),
+              resp.records[0].date
+            );
+            setSeriesLatestDate(maxDate);
+          }
           setPage(1);
         }
       } catch (err) {
@@ -274,15 +307,24 @@ export function WeatherHistoryPage() {
     setStartDate("");
     setEndDate("");
     setSearchQuery("");
+    setSeriesLatestDate("");
     setPage(1);
     setSortKey("date");
     setSortOrder("desc");
   }
 
+  function clearSearchAndDates() {
+    setStartDate("");
+    setEndDate("");
+    setSearchQuery("");
+    setPage(1);
+  }
+
   function applyDatePreset(days: number) {
-    if (records.length === 0) return;
-    const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date));
-    const latestDateStr = sorted[0]?.date;
+    let latestDateStr = seriesLatestDate;
+    if (!latestDateStr && records.length > 0) {
+      latestDateStr = records.reduce((best, r) => (r.date > best ? r.date : best), records[0].date);
+    }
     if (!latestDateStr) return;
     const latest = new Date(latestDateStr + "T00:00:00Z");
     const past = new Date(latest);
@@ -362,10 +404,12 @@ export function WeatherHistoryPage() {
   const endIndex = Math.min(totalFiltered, startIndex + pageSize);
   const paginatedRows = sortedRecords.slice(startIndex, endIndex);
 
-  // Chronological order for chart
+  // Chronological order for chart + deterministic downsampling for fast rendering
   const chartData = useMemo(() => {
     return [...filteredRecords].sort((a, b) => a.date.localeCompare(b.date));
   }, [filteredRecords]);
+
+  const plottedChartData = useMemo(() => sampleChartRecords(chartData), [chartData]);
 
   // Summary statistics computed from genuine loaded records
   const loadedCount = filteredRecords.length;
@@ -421,12 +465,12 @@ export function WeatherHistoryPage() {
       {/* 2. Filter Toolbar inside enterprise .panel */}
       <section className="panel" style={{ marginBottom: 20 }}>
         <div className="panel-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h3 className="panel-title">
               <SlidersIcon /> Query & Observation Filters
             </h3>
             <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              • Cascading Geography, Date Range & Text Match
+              • Cascading Geography, Date Range &amp; Text Match
             </span>
           </div>
           <div className="panel-action">
@@ -435,6 +479,7 @@ export function WeatherHistoryPage() {
               className="btn-outline"
               onClick={resetFilters}
               title="Reset all filters and restore initial state"
+              style={{ whiteSpace: "nowrap" }}
             >
               <RefreshIcon style={{ width: 13, height: 13 }} /> Reset Filters
             </button>
@@ -513,7 +558,13 @@ export function WeatherHistoryPage() {
                 disabled={!district || !hasLocations}
               >
                 <option value="">
-                  {hasLocations ? "All stations (or choose specific)" : "No stations in district"}
+                  {!state
+                    ? "Select a state first"
+                    : !district
+                    ? "Select a district first"
+                    : hasLocations
+                    ? "All stations (or choose specific)"
+                    : "No stations in district"}
                 </option>
                 {locationsFetch.data?.locations.map((l) => (
                   <option key={l} value={l}>
@@ -526,14 +577,7 @@ export function WeatherHistoryPage() {
         </div>
 
         {/* Row 2: Date Range & Search Input */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-            gap: 14,
-            alignItems: "flex-end",
-          }}
-        >
+        <div className="history-date-search-grid">
           {/* Start Date */}
           <label className="field" style={{ margin: 0 }}>
             <span>Start Date</span>
@@ -567,40 +611,28 @@ export function WeatherHistoryPage() {
           </label>
 
           {/* Search Input */}
-          <label className="field" style={{ margin: 0, gridColumn: "span 2" }}>
+          <label className="field history-search-field" style={{ margin: 0 }}>
             <span>Search Observations</span>
-            <div style={{ position: "relative", width: "100%" }}>
+            <div className="search-input-box">
+              <SearchIcon aria-hidden="true" />
               <input
                 id="weather-search-query"
                 name="searchQuery"
                 type="search"
-                placeholder="Filter by date (YYYY-MM), station, or remarks (e.g. rain, hot)…"
+                placeholder="Date (YYYY-MM), station, or rain / hot…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setPage(1);
                 }}
                 disabled={!state}
-                style={{ paddingLeft: 34 }}
-              />
-              <SearchIcon
-                style={{
-                  position: "absolute",
-                  left: 10,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  width: 16,
-                  height: 16,
-                  color: "var(--text-muted)",
-                  pointerEvents: "none",
-                }}
               />
             </div>
           </label>
         </div>
 
         {/* Date presets and fetch-more status strip */}
-        {state && records.length > 0 && (
+        {state && (records.length > 0 || seriesLatestDate) && (
           <div
             style={{
               display: "flex",
@@ -614,37 +646,37 @@ export function WeatherHistoryPage() {
             <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Quick Window:</span>
             <button
               type="button"
-              className="btn-outline"
+              className="btn-outline quick-window-btn"
               onClick={() => applyDatePreset(30)}
-              style={{ padding: "3px 8px", fontSize: 11.5 }}
+              disabled={loading}
             >
               Past 30 Days
             </button>
             <button
               type="button"
-              className="btn-outline"
+              className="btn-outline quick-window-btn"
               onClick={() => applyDatePreset(90)}
-              style={{ padding: "3px 8px", fontSize: 11.5 }}
+              disabled={loading}
             >
               Past 90 Days
             </button>
             <button
               type="button"
-              className="btn-outline"
+              className="btn-outline quick-window-btn"
               onClick={() => applyDatePreset(365)}
-              style={{ padding: "3px 8px", fontSize: 11.5 }}
+              disabled={loading}
             >
               Past 1 Year
             </button>
             <button
               type="button"
-              className="btn-outline"
+              className="btn-outline quick-window-btn"
               onClick={() => {
                 setStartDate("");
                 setEndDate("");
                 setPage(1);
               }}
-              style={{ padding: "3px 8px", fontSize: 11.5 }}
+              disabled={loading}
             >
               All Records
             </button>
@@ -652,10 +684,10 @@ export function WeatherHistoryPage() {
             {records.length < total && (
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn-secondary quick-window-btn"
                 onClick={loadMoreRecords}
-                disabled={loadingMore}
-                style={{ marginLeft: "auto", padding: "4px 10px", fontSize: 11.5 }}
+                disabled={loading || loadingMore}
+                style={{ marginLeft: "auto" }}
               >
                 {loadingMore
                   ? "Loading older rows…"
@@ -691,7 +723,7 @@ export function WeatherHistoryPage() {
 
       {/* 3. Summary Statistics Chips (.stat-chips) */}
       {records.length > 0 && (
-        <div className="stat-chips" style={{ marginBottom: 20 }}>
+        <div className="stat-chips stat-chips-3" style={{ marginBottom: 20 }}>
           <StatChip
             icon={<DatabaseIcon />}
             label="Records in Selected Series and Dates"
@@ -700,7 +732,7 @@ export function WeatherHistoryPage() {
           />
           <StatChip
             icon={<ChartIcon />}
-            label="Loaded Rows"
+            label="Loaded Window Rows"
             value={loadedCount.toLocaleString()}
             sub={
               filteredRecords.length !== records.length
@@ -714,7 +746,7 @@ export function WeatherHistoryPage() {
             value={meanAvgTemp != null ? `${meanAvgTemp.toFixed(1)} °C` : "—"}
             sub={
               meanMinTemp != null && meanMaxTemp != null
-                ? `Diurnal: ${meanMinTemp.toFixed(1)}° – ${meanMaxTemp.toFixed(1)}°`
+                ? `Diurnal: ${meanMinTemp.toFixed(1)}° – ${meanMaxTemp.toFixed(1)}° (loaded)`
                 : undefined
             }
           />
@@ -722,17 +754,17 @@ export function WeatherHistoryPage() {
             icon={<DropletIcon />}
             label="Mean Humidity (%)"
             value={meanHumidity != null ? `${meanHumidity.toFixed(0)} %` : "—"}
-            sub="Relative air humidity"
+            sub="Relative air humidity (loaded)"
           />
           <StatChip
             icon={<RainIcon />}
             label="Total Rainfall (mm)"
             value={totalRainfall != null ? `${totalRainfall.toFixed(1)} mm` : "—"}
-            sub={`${rainDaysCount} rain days in window`}
+            sub={`${rainDaysCount} rain days in loaded window`}
           />
           <StatChip
             icon={<CalendarIcon />}
-            label="Observation Date Range"
+            label="Loaded Observation Span"
             value={firstDate && lastDate ? `${firstDate} → ${lastDate}` : "—"}
             sub={`${dateSpanDays} total calendar days`}
           />
@@ -743,13 +775,18 @@ export function WeatherHistoryPage() {
       {records.length > 0 && chartData.length > 0 && (
         <Card
           title="Historical Meteorological Trend"
-          subtitle={`Chronological observation timeline for ${locSummary} (${chartData.length.toLocaleString()} plotted points).`}
+          subtitle={
+            plottedChartData.length < chartData.length
+              ? `Chronological timeline for ${locSummary} — showing ${plottedChartData.length} evenly sampled days across ${chartData.length.toLocaleString()} loaded records.`
+              : `Chronological observation timeline for ${locSummary} (${chartData.length.toLocaleString()} plotted points).`
+          }
           icon={<ChartIcon />}
           action={
-            <div style={{ display: "flex", gap: 4 }}>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className={chartView === "temperature" ? "btn-primary" : "btn-outline"}
+                aria-pressed={chartView === "temperature"}
                 onClick={() => setChartView("temperature")}
                 style={{ padding: "4px 8px", fontSize: 11.5 }}
               >
@@ -758,14 +795,16 @@ export function WeatherHistoryPage() {
               <button
                 type="button"
                 className={chartView === "hydrology" ? "btn-primary" : "btn-outline"}
+                aria-pressed={chartView === "hydrology"}
                 onClick={() => setChartView("hydrology")}
                 style={{ padding: "4px 8px", fontSize: 11.5 }}
               >
-                Rainfall & Humidity
+                Rainfall &amp; Humidity
               </button>
               <button
                 type="button"
                 className={chartView === "combined" ? "btn-primary" : "btn-outline"}
+                aria-pressed={chartView === "combined"}
                 onClick={() => setChartView("combined")}
                 style={{ padding: "4px 8px", fontSize: 11.5 }}
               >
@@ -776,131 +815,170 @@ export function WeatherHistoryPage() {
           className="chart-card"
         >
           <div style={{ height: 320, width: "100%", margin: "8px 0" }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={chartData}
-                margin={{ top: 10, right: chartView !== "temperature" ? 30 : 20, bottom: 5, left: 0 }}
-              >
-                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fontSize: 11, fill: "#64748b" }}
-                  tickFormatter={shortDate}
-                />
-
-                {/* Primary Y Axis for Temperature (°C) or Humidity (%) */}
-                {chartView === "temperature" && (
+            <ResponsiveContainer width="100%" height={320} minWidth={0}>
+              {chartView === "temperature" ? (
+                <LineChart
+                  key="temperature"
+                  data={plottedChartData}
+                  margin={{ top: 10, right: 20, bottom: 5, left: 0 }}
+                >
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    tickFormatter={shortDate}
+                    minTickGap={28}
+                  />
                   <YAxis
                     tick={{ fontSize: 11, fill: "#64748b" }}
                     domain={["dataMin - 2", "dataMax + 2"]}
                     tickFormatter={(v: number) => v.toFixed(1)}
                     unit=" °C"
                   />
-                )}
-
-                {chartView === "hydrology" && (
-                  <>
-                    <YAxis
-                      yAxisId="left"
-                      tick={{ fontSize: 11, fill: "#64748b" }}
-                      domain={[0, 100]}
-                      unit=" %"
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      tick={{ fontSize: 11, fill: "#64748b" }}
-                      unit=" mm"
-                    />
-                  </>
-                )}
-
-                {chartView === "combined" && (
-                  <>
-                    <YAxis
-                      yAxisId="temp"
-                      tick={{ fontSize: 11, fill: "#64748b" }}
-                      domain={["dataMin - 2", "dataMax + 2"]}
-                      tickFormatter={(v: number) => v.toFixed(1)}
-                      unit=" °C"
-                    />
-                    <YAxis
-                      yAxisId="rain"
-                      orientation="right"
-                      tick={{ fontSize: 11, fill: "#64748b" }}
-                      unit=" mm"
-                    />
-                  </>
-                )}
-
-                <Tooltip content={<WeatherChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-
-                {/* Temperature Series */}
-                {(chartView === "temperature" || chartView === "combined") && (
-                  <>
-                    <Line
-                      yAxisId={chartView === "combined" ? "temp" : undefined}
-                      type="monotone"
-                      dataKey="temp_max"
-                      name="Observed Max Temp"
-                      stroke="#ea580c"
-                      strokeWidth={1.5}
-                      dot={false}
-                    />
-                    <Line
-                      yAxisId={chartView === "combined" ? "temp" : undefined}
-                      type="monotone"
-                      dataKey="temp_avg"
-                      name="Observed Avg Temp"
-                      stroke="#0f172a"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                    <Line
-                      yAxisId={chartView === "combined" ? "temp" : undefined}
-                      type="monotone"
-                      dataKey="temp_min"
-                      name="Observed Min Temp"
-                      stroke="#0284c7"
-                      strokeWidth={1.5}
-                      dot={false}
-                    />
-                  </>
-                )}
-
-                {/* Hydrological Series */}
-                {chartView === "hydrology" && (
-                  <>
-                    <Line
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="humidity"
-                      name="Relative Humidity"
-                      stroke="#0284c7"
-                      strokeWidth={1.8}
-                      dot={false}
-                    />
-                    <Bar
-                      yAxisId="right"
-                      dataKey="rainfall"
-                      name="Rainfall (mm)"
-                      fill="#2563eb"
-                      opacity={0.6}
-                    />
-                  </>
-                )}
-
-                {chartView === "combined" && (
+                  <Tooltip content={<WeatherChartTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                  <Line
+                    type="monotone"
+                    dataKey="temp_max"
+                    name="Observed Max Temp"
+                    stroke="#ea580c"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="temp_avg"
+                    name="Observed Avg Temp"
+                    stroke="#0f172a"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="temp_min"
+                    name="Observed Min Temp"
+                    stroke="#0284c7"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              ) : chartView === "hydrology" ? (
+                <ComposedChart
+                  key="hydrology"
+                  data={plottedChartData}
+                  margin={{ top: 10, right: 30, bottom: 5, left: 0 }}
+                >
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    tickFormatter={shortDate}
+                    minTickGap={28}
+                  />
+                  <YAxis
+                    yAxisId="left"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    domain={[0, 100]}
+                    unit=" %"
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    unit=" mm"
+                  />
+                  <Tooltip content={<WeatherChartTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                  <Line
+                    yAxisId="left"
+                    type="monotone"
+                    dataKey="humidity"
+                    name="Relative Humidity"
+                    stroke="#0284c7"
+                    strokeWidth={1.8}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    yAxisId="right"
+                    dataKey="rainfall"
+                    name="Rainfall (mm)"
+                    fill="#2563eb"
+                    opacity={0.6}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
+              ) : (
+                <ComposedChart
+                  key="combined"
+                  data={plottedChartData}
+                  margin={{ top: 10, right: 30, bottom: 5, left: 0 }}
+                >
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    tickFormatter={shortDate}
+                    minTickGap={28}
+                  />
+                  <YAxis
+                    yAxisId="temp"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    domain={["dataMin - 2", "dataMax + 2"]}
+                    tickFormatter={(v: number) => v.toFixed(1)}
+                    unit=" °C"
+                  />
+                  <YAxis
+                    yAxisId="rain"
+                    orientation="right"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    unit=" mm"
+                  />
+                  <Tooltip content={<WeatherChartTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                  <Line
+                    yAxisId="temp"
+                    type="monotone"
+                    dataKey="temp_max"
+                    name="Observed Max Temp"
+                    stroke="#ea580c"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    yAxisId="temp"
+                    type="monotone"
+                    dataKey="temp_avg"
+                    name="Observed Avg Temp"
+                    stroke="#0f172a"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    yAxisId="temp"
+                    type="monotone"
+                    dataKey="temp_min"
+                    name="Observed Min Temp"
+                    stroke="#0284c7"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
                   <Bar
                     yAxisId="rain"
                     dataKey="rainfall"
                     name="Rainfall (mm)"
                     fill="#38bdf8"
-                    opacity={0.4}
+                    opacity={0.45}
+                    isAnimationActive={false}
                   />
-                )}
-              </ComposedChart>
+                </ComposedChart>
+              )}
             </ResponsiveContainer>
           </div>
         </Card>
@@ -918,8 +996,8 @@ export function WeatherHistoryPage() {
               title="No Records Match Current Filters"
               hint="Try clearing your search query or expanding the date range window."
               action={
-                <button type="button" className="btn-secondary" onClick={resetFilters}>
-                  Clear Search & Filters
+                <button type="button" className="btn-secondary" onClick={clearSearchAndDates}>
+                  Clear Search &amp; Filters
                 </button>
               }
             />
@@ -929,129 +1007,41 @@ export function WeatherHistoryPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th
-                        onClick={() => toggleSort("date")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("date");
-                        }}
-                      >
-                        <div style={{ display: "inline-flex", alignItems: "center" }}>
+                      <th>
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("date")}>
                           <span>Date</span>
                           {renderSortIndicator("date")}
-                        </div>
+                        </button>
                       </th>
-                      <th
-                        className="num"
-                        onClick={() => toggleSort("temp_max")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("temp_max");
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            width: "100%",
-                          }}
-                        >
+                      <th className="num">
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("temp_max")}>
                           <span>Temp Max (°C)</span>
                           {renderSortIndicator("temp_max")}
-                        </div>
+                        </button>
                       </th>
-                      <th
-                        className="num"
-                        onClick={() => toggleSort("temp_avg")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("temp_avg");
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            width: "100%",
-                          }}
-                        >
+                      <th className="num">
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("temp_avg")}>
                           <span>Temp Avg (°C)</span>
                           {renderSortIndicator("temp_avg")}
-                        </div>
+                        </button>
                       </th>
-                      <th
-                        className="num"
-                        onClick={() => toggleSort("temp_min")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("temp_min");
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            width: "100%",
-                          }}
-                        >
+                      <th className="num">
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("temp_min")}>
                           <span>Temp Min (°C)</span>
                           {renderSortIndicator("temp_min")}
-                        </div>
+                        </button>
                       </th>
-                      <th
-                        className="num"
-                        onClick={() => toggleSort("humidity")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("humidity");
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            width: "100%",
-                          }}
-                        >
+                      <th className="num">
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("humidity")}>
                           <span>Humidity (%)</span>
                           {renderSortIndicator("humidity")}
-                        </div>
+                        </button>
                       </th>
-                      <th
-                        className="num"
-                        onClick={() => toggleSort("rainfall")}
-                        style={{ cursor: "pointer", userSelect: "none" }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") toggleSort("rainfall");
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            width: "100%",
-                          }}
-                        >
+                      <th className="num">
+                        <button type="button" className="table-sort-btn" onClick={() => toggleSort("rainfall")}>
                           <span>Rainfall (mm)</span>
                           {renderSortIndicator("rainfall")}
-                        </div>
+                        </button>
                       </th>
                     </tr>
                   </thead>
@@ -1071,18 +1061,7 @@ export function WeatherHistoryPage() {
               </div>
 
               {/* Pagination Controls */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "14px 18px",
-                  borderTop: "1px solid var(--border-subtle)",
-                  flexWrap: "wrap",
-                  gap: 12,
-                  background: "#f8fafc",
-                }}
-              >
+              <div className="pagination-bar">
                 <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
                   Showing <strong>{startIndex + 1}</strong> to <strong>{endIndex}</strong> of{" "}
                   <strong>{totalFiltered.toLocaleString()}</strong> records
@@ -1093,32 +1072,24 @@ export function WeatherHistoryPage() {
                   )}
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      fontSize: 12.5,
-                      color: "var(--text-secondary)",
-                    }}
-                  >
+                <div className="pagination-controls">
+                  <label className="rows-per-page-group">
                     <span>Rows per page:</span>
                     <select
+                      className="rows-per-page-select"
                       value={pageSize}
                       onChange={(e) => {
                         setPageSize(Number(e.target.value));
                         setPage(1);
                       }}
-                      style={{ width: "auto", padding: "4px 28px 4px 10px", fontSize: 12.5 }}
                     >
                       <option value={25}>25</option>
                       <option value={50}>50</option>
                       <option value={100}>100</option>
                     </select>
-                  </div>
+                  </label>
 
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 500 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 500, whiteSpace: "nowrap" }}>
                     Page {safePage} of {totalPages}
                   </div>
 
