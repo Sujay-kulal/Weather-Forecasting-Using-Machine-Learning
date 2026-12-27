@@ -109,11 +109,19 @@ Generate a statewide forecast to see the experimental seven-day humidity, low an
 
 ## 7. Model Evaluation Results
 
-> **Validation status: Partial.** The training-overlap diagnostic below is included for transparency. Independent post-cutoff evaluation requires weather observations through 2026-12-06 (pending).
+> **Validation status: Verified (Independent Post-Cutoff).** Evaluated across all 33 model-supported states/UTs over 30 out-of-sample forecast origins (`2026-10-31` to `2026-11-29`, target dates `2026-11-01` to `2026-12-06`; 990 samples / 6,930 predictions) following the 2026-10-22 training cutoff with an 8-day embargo (`results/evaluation_results_v3.json`).
+
+### Independent Post-Cutoff Evaluation (33 States × 30 Origins = 6,930 Predictions)
+
+| Model | MAE (°C) | RMSE (°C) | R² | Skill vs Persistence |
+|---|---:|---:|---:|---:|
+| **LightGBM v3** | **1.0412** | **1.4232** | **0.9721** | **+17.5%** |
+| Persistence baseline | 1.2623 | 1.7454 | 0.9581 | — |
+| Climatology baseline | 1.8246 | 3.1892 | 0.8600 | — |
 
 ### Training-Overlap Diagnostic (informational only)
 
-Evaluation on the PSP historical CSV, origins 2025-08-23 to 2025-09-21 — these dates fall **within** the recorded training period.
+Evaluation on the PSP historical CSV, origins 2025-08-23 to 2025-09-21 — these dates fall **within** the recorded training period (`model/model_info.json`).
 
 | Model | MAE (°C) | RMSE (°C) | R² |
 |---|---:|---:|---:|
@@ -121,8 +129,9 @@ Evaluation on the PSP historical CSV, origins 2025-08-23 to 2025-09-21 — these
 | Persistence baseline | 0.9612 | 1.2575 | 0.9149 |
 | Climatology baseline | 0.9853 | 1.3234 | 0.9057 |
 
-> [!IMPORTANT]
-> These scores overlap the training period and are **not** independent held-out results. Run `python backend/evaluate_deployed_artifact.py --mode independent --test-window 30` once post-cutoff observations are available to obtain unbiased evaluation results.
+> [!NOTE]
+> The independent evaluation script preserves strict calendar continuity and zero target-window overlap:
+> `python backend/evaluate_deployed_artifact.py --mode independent --test-window 30 --output-path results/evaluation_results_v3.json`
 
 **Model artifact SHA-256:**
 
@@ -216,7 +225,7 @@ docker compose exec backend python backend/backfill.py --start-date YYYY-MM-DD -
 python -m pytest backend/tests -q
 ```
 
-**Verified baseline: 207 passed, 0 failed** (196 unit + 11 integration)
+**Verified baseline: 240 passed, 0 failed** (plus 11 PostgreSQL integration tests in CI)
 
 ### PostgreSQL Integration Tests
 
@@ -240,11 +249,11 @@ Verifies 81 unique reference test functions are preserved and unweakened.
 ```sh
 cd frontend
 npm ci
-npm test         # 61 component and API client tests
+npm test         # 66 component and API client tests
 npm run build    # TypeScript check + Vite production build
 ```
 
-**Verified baseline: 61 passed, 0 failed**
+**Verified baseline: 66 passed, 0 failed**
 
 ### Browser End-to-End Tests
 
@@ -265,9 +274,9 @@ docker compose --env-file .env.example config --quiet
 ### Prediction Smoke Test
 
 ```sh
-curl -X POST http://localhost:8001/forecast \
+curl -X POST http://localhost:8001/predict \
   -H "Content-Type: application/json" \
-  -d '{"state": "Karnataka", "start_date": "YYYY-MM-DD"}'
+  -d '{"state": "Karnataka", "forecast_date": "YYYY-MM-DD"}'
 ```
 
 ---
@@ -276,9 +285,9 @@ curl -X POST http://localhost:8001/forecast \
 
 | Service | URL |
 |---|---|
-| **Frontend** | [https://weather-forecasting-using-machine-learning.vercel.app](https://weather-forecasting-using-machine-learning.vercel.app) |
-| **Backend API** | Render deployment — see `render.yaml` |
-| **API Documentation** | `/docs` on the backend service |
+| **Backend API (Render)** | [https://weather-forecasting-using-machine.onrender.com](https://weather-forecasting-using-machine.onrender.com) |
+| **API Documentation** | [https://weather-forecasting-using-machine.onrender.com/docs](https://weather-forecasting-using-machine.onrender.com/docs) |
+| **Frontend (Vercel)** | Redeploy `./frontend` on Vercel with `VITE_API_BASE_URL=https://weather-forecasting-using-machine.onrender.com`, or run locally via `docker compose up` (`http://127.0.0.1:8080`) |
 
 > [!NOTE]
 > The Render free tier sleeps after inactivity. The `/ready` endpoint wakes the service. GitHub Actions runs a daily ingestion workflow at 06:47 IST.
@@ -362,12 +371,11 @@ See [Neon connection pooling](https://neon.com/docs/connect/connection-pooling) 
 
 | Limitation | Detail |
 |---|---|
-| **Independent validation pending** | Post-cutoff (>2026-10-30) results require observations through 2026-12-06 |
-| **Training-overlap diagnostic** | Published scores overlap training dates — treat as upper-bound estimates |
-| **Rainfall amounts withheld** | RMSE gain (0.85%) missed the pre-registered 1% threshold; shown as research preview only |
-| **Statewide representative coordinates** | Model uses one lat/lon per state — station-level accuracy is out of scope |
-| **Free-tier cold starts** | Render free tier sleeps after inactivity; first request may take ~30 s |
-| **Calendar features only** | Model uses lag/roll features and calendar seasonality — no NWP assimilation |
+| **Prediction interval calibration** | Point forecasts are independently verified (`results/evaluation_results_v3.json`), while 90% conformal intervals remain uncalibrated for `v3` |
+| **Rainfall amounts withheld** | RMSE gain (+0.083 mm, 0.85%) missed the pre-registered 1% threshold; rain probability is published for days 1–6 and amounts are opt-in research preview |
+| **Statewide representative coordinates** | Model uses one lat/lon per state — station-level ML inference is intentionally rejected |
+| **Free-tier cold starts** | Render free tier sleeps after inactivity; first request may take ~30 s (`/ready` wakes the service) |
+| **Calendar & lag features only** | Model uses lag/roll features and cyclical seasonality — no real-time NWP assimilation |
 
 ---
 

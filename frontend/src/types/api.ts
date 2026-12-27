@@ -192,6 +192,7 @@ export interface ModelInfoResponse {
   interval_status?: string | null;
   evaluation_note?: string | null;
   evaluation?: Record<string, any> | null;
+  independent_evaluation?: Record<string, any> | null;
 }
 
 export interface LiveModelMetrics {

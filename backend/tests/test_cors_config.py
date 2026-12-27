@@ -81,3 +81,12 @@ def test_cors_environment_variable_override(monkeypatch):
         # Non-listed origin
         r2 = client.get("/ping", headers={"Origin": "http://localhost:8080"})
         assert "access-control-allow-origin" not in r2.headers
+
+
+def test_cors_default_includes_deployed_frontend_origins():
+    """Verify default CORS origins include deployed GitHub Pages and Vercel frontend origins."""
+    cors_middleware = next((m for m in app.user_middleware if m.cls == CORSMiddleware), None)
+    assert cors_middleware is not None
+    allowed = cors_middleware.kwargs.get("allow_origins", [])
+    assert "https://sujay-kulal.github.io" in allowed
+    assert "https://weather-forecasting-using-machine-learning.vercel.app" in allowed

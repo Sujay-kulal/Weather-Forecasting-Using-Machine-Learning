@@ -1055,3 +1055,19 @@ def test_advisory_unlock_warns_when_not_held():
 
     assert summary["status"] == "success"
     mock_warn.assert_any_call(f"Advisory lock ({ADVISORY_LOCK_ID}) was not held when unlock was attempted.")
+
+
+def test_run_ingestion_backfills_prediction_actuals():
+    """Verify run_ingestion_with_lock backfills prediction actual_temp values via fill_missing_actuals."""
+    mock_session = MagicMock()
+    mock_session.execute.return_value.scalar.return_value = True
+
+    with patch("app.services.ingestion_service.SessionLocal", return_value=mock_session), \
+         patch("update_weather.update_weather", return_value={"status": "success", "successful_count": 34, "records_upserted": 34}), \
+         patch("app.services.ingestion_service.clear_forecast_cache"), \
+         patch("app.services.ingestion_service.fill_missing_actuals", return_value=5) as mock_fill:
+        summary = run_ingestion_with_lock(days_back=7)
+
+    assert summary["status"] == "success"
+    assert summary["actuals_updated"] == 5
+    mock_fill.assert_called_once_with(db=mock_session)

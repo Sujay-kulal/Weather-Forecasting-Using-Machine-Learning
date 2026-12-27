@@ -59,9 +59,27 @@ try:
         model_info.get("validated_for_artifact") is True
         and model_info.get("evaluation_artifact_sha256") == current_artifact_hash
     )
+    independent_evaluation = None
+    independent_eval_path = PROJECT_ROOT / "results" / "evaluation_results_v3.json"
+    if independent_eval_path.is_file():
+        try:
+            loaded_indep = json.loads(independent_eval_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(loaded_indep, dict)
+                and loaded_indep.get("validated_for_artifact") is True
+                and loaded_indep.get("artifact_sha256") == current_artifact_hash
+            ):
+                independent_evaluation = loaded_indep
+        except Exception as eval_exc:
+            logger.warning("Could not read independent evaluation file: %s", eval_exc)
+
     MODEL_MAE = (
-        model_info.get("metrics", {}).get(MODEL_NAME, {}).get("MAE")
-        if evaluation_matches_loaded_artifact else None
+        independent_evaluation.get("metrics", {}).get(MODEL_NAME, {}).get("MAE")
+        if independent_evaluation is not None
+        else (
+            model_info.get("metrics", {}).get(MODEL_NAME, {}).get("MAE")
+            if evaluation_matches_loaded_artifact else None
+        )
     )
     logger.info("Loaded %s pipeline from %s (%d input features)",
                 MODEL_NAME, MODEL_PATH, len(FEATURE_ORDER))

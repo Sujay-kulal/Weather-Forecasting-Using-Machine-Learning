@@ -96,12 +96,19 @@ export function ModelPerformancePage() {
   if (info.error) return <ErrorBanner message={info.error.message} onRetry={info.retry} />;
   if (!info.data) return null;
 
-  const { model_name, features, metrics, loaded_artifact_version } = info.data;
+  const { model_name, features, metrics, loaded_artifact_version, independent_evaluation } = info.data;
   const selected = metrics[model_name];
   const independentlyValidated = info.data.validated_for_artifact === true;
+  const postCutoffValidated =
+    independent_evaluation?.validated_for_artifact === true &&
+    independent_evaluation?.metrics?.[model_name] != null;
   const validationLabel = independentlyValidated
     ? "Independently validated"
-    : selected ? "Diagnostic — Pending Independent Validation" : "Evaluation pending";
+    : postCutoffValidated
+    ? "Independently Validated (Post-Cutoff)"
+    : selected
+    ? "Diagnostic — Pending Independent Validation"
+    : "Evaluation pending";
   const metricScope = independentlyValidated ? "Independent evaluation" : "Training-overlap evaluation";
   const artifactFile = loaded_artifact_version ? `${loaded_artifact_version}.joblib` : "Unavailable";
 
@@ -167,13 +174,91 @@ export function ModelPerformancePage() {
         title="Model Evaluation & Benchmarking"
         desc="Benchmark performance metrics and error decay analysis for the production LightGBM 7-day multi-output forecasting model."
         badge={
-          <Badge variant={independentlyValidated ? "success" : "neutral"}>
+          <Badge variant={independentlyValidated || postCutoffValidated ? "success" : "neutral"}>
             {validationLabel}
           </Badge>
         }
       >
         <Badge neutral>{`Artifact: ${artifactFile}`}</Badge>
       </PageHead>
+
+      {postCutoffValidated && independent_evaluation && (() => {
+        const indepMetrics = independent_evaluation.metrics?.[model_name];
+        const indepPers = independent_evaluation.metrics?.Persistence;
+        const indepClim = independent_evaluation.metrics?.Climatology;
+        const indepCounts = independent_evaluation.sample_counts ?? {};
+        const indepRows = [
+          { name: `${model_name} Multi-Output`, role: "Deployed artifact", data: indepMetrics, isProd: true },
+          ...(indepPers ? [{ name: "Persistence Reference", role: "D-2 latest observation", data: indepPers, isProd: false }] : []),
+          ...(indepClim?.MAE != null ? [{ name: "Climatology Reference", role: "Pre-cutoff historical DOY mean", data: indepClim, isProd: false }] : []),
+        ];
+        return (
+          <Card
+            title="Independent Post-Cutoff Evaluation (8-Day Embargo)"
+            subtitle={`Strictly held-out origins ${independent_evaluation.test_period?.[0]} → ${independent_evaluation.test_period?.[1]} · Targets ${independent_evaluation.target_period?.[0]} → ${independent_evaluation.target_period?.[1]}`}
+            icon={<CheckIcon />}
+          >
+            <div className="advisory-callout" style={{ marginBottom: 14 }}>
+              <strong>Out-of-Sample Verified: </strong>
+              Evaluated across {Number(indepCounts.states_evaluated ?? 33)} states and{" "}
+              {Number(indepCounts.test_origins ?? 30)} calendar origins (
+              <strong>{Number(indepCounts.total_predictions ?? 6930).toLocaleString()} predictions</strong>) strictly
+              after the <code>{independent_evaluation.artifact_trained_through ?? "2026-10-22"}</code> training cutoff
+              with an 8-day embargo.
+            </div>
+            <div className="stat-chips stat-chips-3" style={{ marginBottom: 14 }}>
+              <StatChip
+                icon={<TargetIcon />}
+                label="Independent MAE"
+                value={formatMetric(indepMetrics?.MAE, 2, "°C")}
+                sub={`${formatSkill(indepMetrics?.skill_vs_persistence)} vs persistence`}
+              />
+              <StatChip
+                icon={<TargetIcon />}
+                label="Independent RMSE"
+                value={formatMetric(indepMetrics?.RMSE, 2, "°C")}
+                sub={`${formatSkill(indepMetrics?.skill_vs_climatology)} MAE vs climatology`}
+              />
+              <StatChip
+                icon={<ChartIcon />}
+                label="Independent R²"
+                value={formatMetric(indepMetrics?.R2, 4, "")}
+                sub={`${Number(indepCounts.total_predictions ?? 6930).toLocaleString()} predictions`}
+              />
+            </div>
+            <div className="table-wrap">
+              <table className="table-compact">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Baseline Role</th>
+                    <th className="num">MAE (°C)</th>
+                    <th className="num">RMSE (°C)</th>
+                    <th className="num">R² Score</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {indepRows.map((row) => (
+                    <tr key={row.name} className={row.isProd ? "highlight-row" : ""}>
+                      <td>{row.name}</td>
+                      <td className="cell-wrap">{row.role}</td>
+                      <td className="num strong">{formatMetric(row.data?.MAE, 4)}</td>
+                      <td className="num">{formatMetric(row.data?.RMSE, 4)}</td>
+                      <td className="num">{formatMetric(row.data?.R2, 4)}</td>
+                      <td>
+                        <Badge variant={row.isProd ? "success" : "neutral"}>
+                          {row.isProd ? "Validated" : "Baseline"}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* Evaluation Advisory */}
       {(info.data.evaluation_note || !independentlyValidated) && (

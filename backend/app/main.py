@@ -187,7 +187,9 @@ origins_env = os.environ.get(
     "http://localhost:3000,http://localhost:5173,"
     "http://127.0.0.1:3000,http://127.0.0.1:5173,"
     "http://localhost:8080,http://127.0.0.1:8080,"
-    "https://weather-forecasting-using-machine.onrender.com"
+    "https://weather-forecasting-using-machine.onrender.com,"
+    "https://sujay-kulal.github.io,"
+    "https://weather-forecasting-using-machine-learning.vercel.app"
 )
 origins_list = sanitize_cors_origins(origins_env, allow_credentials=True)
 app.add_middleware(

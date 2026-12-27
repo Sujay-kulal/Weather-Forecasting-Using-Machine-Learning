@@ -745,3 +745,20 @@ def test_predict_endpoint_enforces_consecutive_calendar_days_invariant(monkeypat
             assert "Insufficient historical data" in resp.json()["detail"]
     finally:
         s5.close()
+
+
+def test_model_info_exposes_independent_evaluation_when_present():
+    """GET /model-info preserves validated_for_artifact=False for overlap metadata while exposing independent post-cutoff results."""
+    app = FastAPI()
+    app.include_router(prediction_routes.router)
+    with TestClient(app) as client:
+        response = client.get("/model-info")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["validated_for_artifact"] is False
+    indep = payload.get("independent_evaluation")
+    assert isinstance(indep, dict)
+    assert indep["validated_for_artifact"] is True
+    assert indep["test_period"] == ["2026-10-31", "2026-11-29"]
+    assert indep["sample_counts"]["total_predictions"] == 6930
+    assert indep["metrics"]["LightGBM"]["MAE"] > 0

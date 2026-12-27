@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import {
   Bar,
+  BarChart,
   CartesianGrid,
-  ComposedChart,
   Legend,
   Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -191,7 +192,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
   const currentDay = dailyForecasts[selectedDayIndex] || dailyForecasts[0];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page">
       <PageHead
         title="Weather Forecast Dashboard"
         desc="Seven-day temperature and rainfall forecasts for 33 Indian states and union territories."
@@ -615,20 +616,20 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
       {result && dailyForecasts.length > 0 && (
         <Card title="7-Day Multi-Horizon Meteorological Table" icon={<CalendarIcon />}>
           <div className="table-wrap">
-            <table>
+            <table className="table-compact">
               <thead>
                 <tr>
                   <th>Horizon</th>
                   <th>Date</th>
-                  <th>Rule-based condition</th>
-                  <th className="num">ML average temperature</th>
-                  <th className="num">ML rainfall{result.rainfall_ml_status === "research_preview" ? " (research preview)" : ""}</th>
-                  <th className="num">ML rain chance (&gt;0.1 mm)</th>
-                  <th className="num">Rule-based low–high</th>
-                  <th className="num">Rule-based humidity</th>
-                  <th className="num">Rule-based rain estimate</th>
-                  <th className="num">Feels Like</th>
-                  <th>Rule-based advisory</th>
+                  <th className="cell-wrap">Rule-based Condition</th>
+                  <th className="num cell-wrap">ML Avg Temp</th>
+                  <th className="num cell-wrap">ML Rainfall{result.rainfall_ml_status === "research_preview" ? " (Preview)" : ""}</th>
+                  <th className="num cell-wrap">ML Rain Chance (&gt;0.1 mm)</th>
+                  <th className="num cell-wrap">Rule Low–High</th>
+                  <th className="num cell-wrap">Rule Humidity</th>
+                  <th className="num cell-wrap">Rule Rain</th>
+                  <th className="num cell-wrap">Feels Like</th>
+                  <th className="cell-wrap" style={{ minWidth: 165 }}>Rule-based Advisory</th>
                 </tr>
               </thead>
               <tbody>
@@ -644,7 +645,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                       </button>
                     </td>
                     <td>{prettyDate(d.date)}</td>
-                    <td>
+                    <td className="cell-wrap">
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                         <span>{getConditionEmoji(d.condition, d.condition_icon)}</span>
                         <span>{d.condition}</span>
@@ -657,7 +658,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                     <td className="num">{d.humidity.toFixed(0)} %</td>
                     <td className="num">{d.rain_probability}% ({d.rainfall.toFixed(1)} mm)</td>
                     <td className="num">{d.feels_like.toFixed(1)} °C</td>
-                    <td style={{ fontSize: 12, color: "var(--text-secondary)", maxWidth: 320, whiteSpace: "normal" }}>
+                    <td className="cell-wrap" style={{ fontSize: 12, color: "var(--text-secondary)", minWidth: 165 }}>
                       {d.summary}
                     </td>
                   </tr>
@@ -673,21 +674,27 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
           subtitle="Experimental statewide ML forecasts">
           {result.weather_targets_status === "research_preview" && dailyForecasts.length > 0 ? (
             <>
-              <p>A hot day exceeds the local threshold shown for that date, the 90th percentile of daily highs for the state and month in the training data. Probabilities are withheld for lead times that missed the evaluation criteria.</p>
+              <p style={{ marginTop: 0, fontSize: 13, color: "var(--text-secondary)" }}>
+                A hot day exceeds the local threshold shown for that date, the 90th percentile of daily highs for the state and month in the training data. Probabilities are withheld for lead times that missed the evaluation criteria.
+              </p>
               <div className="table-wrap">
-                <table aria-label="Experimental weather forecasts">
+                <table className="table-compact" aria-label="Experimental weather forecasts">
                   <thead><tr>
-                    <th>Date</th><th>Humidity (%)</th><th>Low (°C)</th><th>High (°C)</th>
-                    <th>Hot-day threshold (°C)</th><th>Chance of a hot day</th>
+                    <th>Date</th>
+                    <th className="num">Humidity (%)</th>
+                    <th className="num">Low (°C)</th>
+                    <th className="num">High (°C)</th>
+                    <th className="num">Hot-day threshold (°C)</th>
+                    <th className="num">Chance of a hot day</th>
                   </tr></thead>
                   <tbody>{dailyForecasts.map(day => (
                     <tr key={day.date}>
-                      <th scope="row">{prettyDate(day.date)}</th>
-                      <td>{day.ml_humidity_pct?.toFixed(1) ?? "—"}</td>
-                      <td>{day.ml_low_c?.toFixed(1) ?? "—"}</td>
-                      <td>{day.ml_high_c?.toFixed(1) ?? "—"}</td>
-                      <td>{day.hot_day_threshold_c?.toFixed(2) ?? "—"}</td>
-                      <td>{day.ml_hot_day_probability == null ? "Withheld" : `${(100 * day.ml_hot_day_probability).toFixed(0)}%`}</td>
+                      <td className="strong">{prettyDate(day.date)}</td>
+                      <td className="num">{day.ml_humidity_pct?.toFixed(1) ?? "—"}</td>
+                      <td className="num">{day.ml_low_c?.toFixed(1) ?? "—"}</td>
+                      <td className="num">{day.ml_high_c?.toFixed(1) ?? "—"}</td>
+                      <td className="num">{day.hot_day_threshold_c?.toFixed(2) ?? "—"}</td>
+                      <td className="num">{day.ml_hot_day_probability == null ? "Withheld" : `${(100 * day.ml_hot_day_probability).toFixed(0)}%`}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -735,8 +742,8 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
               Temperature (°C)
             </div>
             <div style={{ height: 280, width: "100%", margin: "4px 0" }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
+              <ResponsiveContainer width="100%" height={280} minWidth={0}>
+                <LineChart
                   data={chartData}
                   margin={{ top: 10, right: 24, bottom: 5, left: 0 }}
                 >
@@ -764,6 +771,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                     stroke="#ea580c"
                     strokeWidth={1.5}
                     dot={false}
+                    isAnimationActive={false}
                     connectNulls
                   />
                   <Line
@@ -773,6 +781,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                     stroke="#0f172a"
                     strokeWidth={2}
                     dot={false}
+                    isAnimationActive={false}
                     connectNulls
                   />
                   <Line
@@ -782,6 +791,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                     stroke="#0284c7"
                     strokeWidth={1.5}
                     dot={false}
+                    isAnimationActive={false}
                     connectNulls
                   />
                   {result && (
@@ -793,10 +803,11 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                       strokeWidth={2.2}
                       strokeDasharray="4 4"
                       dot={{ r: 4, fill: "#7c3aed", stroke: "#ffffff", strokeWidth: 2 }}
+                      isAnimationActive={false}
                       connectNulls
                     />
                   )}
-                </ComposedChart>
+                </LineChart>
               </ResponsiveContainer>
             </div>
 
@@ -805,8 +816,8 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
               Rainfall (mm)
             </div>
             <div style={{ height: 200, width: "100%", margin: "4px 0" }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
+              <ResponsiveContainer width="100%" height={200} minWidth={0}>
+                <BarChart
                   data={chartData}
                   margin={{ top: 10, right: 24, bottom: 5, left: 0 }}
                 >
@@ -836,6 +847,7 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                     fill="#60a5fa"
                     opacity={0.7}
                     radius={[2, 2, 0, 0]}
+                    isAnimationActive={false}
                   />
                   {dailyForecasts.some(day => day.ml_rainfall_mm != null) && (
                     <Bar
@@ -844,9 +856,10 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                       fill="#a78bfa"
                       opacity={0.8}
                       radius={[2, 2, 0, 0]}
+                      isAnimationActive={false}
                     />
                   )}
-                </ComposedChart>
+                </BarChart>
               </ResponsiveContainer>
             </div>
 
