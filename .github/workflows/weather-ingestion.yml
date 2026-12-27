@@ -61,7 +61,7 @@ jobs:
           status=$(printf 'X-Admin-Token: %s\n' "$WEATHER_INGESTION_ADMIN_TOKEN" |
             curl --silent --show-error --connect-timeout 10 --max-time 600 \
               --header @- --request POST --output "$response_file" \
-              --write-out '%{http_code}' "$API_ORIGIN/admin/ingest?days_back=$INGEST_DAYS_BACK")
+              --write-out '%{http_code}' "$API_ORIGIN/admin/ingest?days_back=$INGEST_DAYS_BACK&fill_actuals=true")
           if jq -e '(.detail.reason // .reason) == "provider_rate_limited"' "$response_file" > /dev/null 2>&1; then
             echo "::error::Open-Meteo is rate-limiting the weather service. Ingestion deferred the remaining locations."
             exit 1

@@ -158,3 +158,18 @@ def test_admin_ingest_service_exception_returns_500(client, monkeypatch):
     assert response.status_code == 500
     assert response.json()["detail"] == "Weather data ingestion failed due to an internal server error."
     assert "Database lock timeout" not in response.text
+
+
+def test_admin_ingest_fill_actuals_flag(client, monkeypatch):
+    """Verify optional fill_actuals=true triggers actual backfill without altering default behavior."""
+    monkeypatch.setenv("ADMIN_TOKEN", "valid-secret-token")
+    mock_payload = {"status": "success", "records_upserted": 10}
+
+    with patch("app.routes.admin.run_ingestion_with_lock", return_value=mock_payload) as mock_ingest, \
+         patch("app.routes.admin.fill_missing_actuals", return_value=4) as mock_fill:
+        response = client.post("/admin/ingest?days_back=7&fill_actuals=true", headers={"X-Admin-Token": "valid-secret-token"})
+
+    assert response.status_code == 200
+    assert response.json()["actuals_updated"] == 4
+    mock_ingest.assert_called_once_with(days_back=7)
+    mock_fill.assert_called_once_with()
