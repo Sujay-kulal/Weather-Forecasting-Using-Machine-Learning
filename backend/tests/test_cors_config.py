@@ -84,9 +84,28 @@ def test_cors_environment_variable_override(monkeypatch):
 
 
 def test_cors_default_includes_deployed_frontend_origins():
-    """Verify default CORS origins include deployed GitHub Pages and Vercel frontend origins."""
+    """Verify default CORS origins and regex allow deployed Vercel preview/production & GitHub Pages origins while blocking unrelated domains."""
     cors_middleware = next((m for m in app.user_middleware if m.cls == CORSMiddleware), None)
     assert cors_middleware is not None
     allowed = cors_middleware.kwargs.get("allow_origins", [])
     assert "https://sujay-kulal.github.io" in allowed
     assert "https://weather-forecasting-using-machine-learning.vercel.app" in allowed
+
+    with patch("app.main.init_db"), \
+         patch("app.main.check_connection", return_value=True), \
+         patch("app.routes.health.check_connection", return_value=True):
+        with TestClient(app) as client:
+            ok_resp = client.get(
+                "/health",
+                headers={"Origin": "https://weather-forecasting-using-machine-learning-nigq-g3iosk4j4.vercel.app"},
+            )
+            assert (
+                ok_resp.headers.get("access-control-allow-origin")
+                == "https://weather-forecasting-using-machine-learning-nigq-g3iosk4j4.vercel.app"
+            )
+
+            evil_resp = client.get(
+                "/health",
+                headers={"Origin": "https://unrelated-app.vercel.app"},
+            )
+            assert "access-control-allow-origin" not in evil_resp.headers

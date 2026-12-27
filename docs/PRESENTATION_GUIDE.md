@@ -19,7 +19,7 @@
 | **Day 1 -> Day 7 MAE Growth** | Day 1: `0.85 °C` (`R² 0.980`) → Day 4: `1.06 °C` → Day 7: `1.16 °C` (`R² 0.968`) |
 | **Secondary Models** | Rainfall v1 (`model/rainfall_v1.json.gz`): calibrated binary probabilities days 1–6 (amounts behind opt-in preview) · Experimental weather targets (`weather_targets_v1.json.gz`): humidity, low/high & threshold preview |
 | **Live Production Backend** | FastAPI + PostgreSQL (Neon serverless) + Render (`https://weather-forecasting-using-machine.onrender.com/docs`) |
-| **Test Verification** | **241 backend unit tests** + **8 PostgreSQL integration tests** + **66 frontend component/regression tests** + **81 AST-preserved baseline functions** |
+| **Test Verification** | **241 backend unit tests** + **8 PostgreSQL integration tests** + **67 frontend component/regression tests** + **81 AST-preserved baseline functions** |
 
 ---
 

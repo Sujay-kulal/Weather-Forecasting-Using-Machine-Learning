@@ -192,9 +192,13 @@ origins_env = os.environ.get(
     "https://weather-forecasting-using-machine-learning.vercel.app"
 )
 origins_list = sanitize_cors_origins(origins_env, allow_credentials=True)
+DEPLOYED_FRONTEND_ORIGIN_REGEX = (
+    r"^https://(?:weather-forecasting-using-machine-learning(?:-[a-z0-9-]+)?\.vercel\.app|sujay-kulal\.github\.io)$"
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins_list,
+    allow_origin_regex=DEPLOYED_FRONTEND_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
