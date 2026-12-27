@@ -249,11 +249,11 @@ Verifies 81 unique reference test functions are preserved and unweakened.
 ```sh
 cd frontend
 npm ci
-npm test         # 66 component and API client tests
+npm test         # 67 component and API client tests
 npm run build    # TypeScript check + Vite production build
 ```
 
-**Verified baseline: 66 passed, 0 failed**
+**Verified baseline: 67 passed, 0 failed**
 
 ### Browser End-to-End Tests
 

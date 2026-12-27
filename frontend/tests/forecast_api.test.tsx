@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
-import { getForecastAll, ApiError } from "../src/services/api";
+import { getForecastAll, resolveBaseUrl, ApiError } from "../src/services/api";
 import { IndiaMap } from "../src/components/IndiaMap";
 import { IndiaMapPage } from "../src/pages/IndiaMapPage";
 import { renderComponent, assertContains } from "./mocks/testUtils";
@@ -160,5 +160,11 @@ describe("Forecast API Regression & Integration Tests", () => {
     );
     assertContains(pageHtml, "India Meteorological Intelligence Map");
     assertContains(pageHtml, "Karnataka");
+  });
+
+  it("uses same-origin /api proxy when hosted on a vercel.app domain", () => {
+    assert.equal(resolveBaseUrl("weather-forecasting-using-machine-learning-nigq.vercel.app"), "/api");
+    assert.equal(resolveBaseUrl("weather-forecasting-using-machine-learning-nigq-g3iosk4j4.vercel.app"), "/api");
+    assert.equal(resolveBaseUrl("localhost"), "http://127.0.0.1:8000");
   });
 });

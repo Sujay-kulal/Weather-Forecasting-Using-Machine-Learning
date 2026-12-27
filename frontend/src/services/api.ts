@@ -14,7 +14,16 @@ import type {
   WeatherResponse,
 } from "../types/api";
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL?.trim() || "/api").replace(/\/+$/, "");
+export function resolveBaseUrl(
+  hostname = typeof window !== "undefined" ? window.location.hostname : ""
+): string {
+  if (hostname.endsWith(".vercel.app")) {
+    return "/api";
+  }
+  return (import.meta.env.VITE_API_BASE_URL?.trim() || "/api").replace(/\/+$/, "");
+}
+
+const BASE_URL = resolveBaseUrl();
 
 /** Error carrying the backend's HTTP status and message (or a network failure). */
 export class ApiError extends Error {
