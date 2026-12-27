@@ -20,7 +20,7 @@ from app.models import Prediction, WeatherData
 from app.schemas import (ModelInfoResponse, PredictionRecord, PredictionRequest,
                          PredictionResponse, PredictionsResponse, LiveMetricsResponse)
 from app.services import feature_service, model_service, open_meteo_service, weather_forecast_service
-from app.services.metrics_service import rolling_live_metrics
+from app.services.metrics_service import fill_missing_actuals, rolling_live_metrics
 from app.services.prediction_store import upsert_prediction
 from app.services.resolve_location import resolve_location
 from app.services.temperature import round_temperature
@@ -258,6 +258,7 @@ def model_info(response: Response):
 @router.get("/metrics/live", response_model=LiveMetricsResponse)
 def live_metrics(db: Session = Depends(get_db)):
     """Rolling 30-day MAE for saved model versions against persistence."""
+    fill_missing_actuals(db=db)
     return rolling_live_metrics(db, prospective_only=True)
 
 

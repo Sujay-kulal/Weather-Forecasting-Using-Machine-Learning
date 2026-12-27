@@ -225,7 +225,7 @@ docker compose exec backend python backend/backfill.py --start-date YYYY-MM-DD -
 python -m pytest backend/tests -q
 ```
 
-**Verified baseline: 240 passed, 0 failed** (plus 11 PostgreSQL integration tests in CI)
+**Verified baseline: 241 passed, 0 failed** (plus PostgreSQL integration tests in CI)
 
 ### PostgreSQL Integration Tests
 

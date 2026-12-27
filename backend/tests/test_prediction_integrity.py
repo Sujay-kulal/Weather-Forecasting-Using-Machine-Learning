@@ -762,3 +762,38 @@ def test_model_info_exposes_independent_evaluation_when_present():
     assert indep["test_period"] == ["2026-10-31", "2026-11-29"]
     assert indep["sample_counts"]["total_predictions"] == 6930
     assert indep["metrics"]["LightGBM"]["MAE"] > 0
+
+
+def test_live_metrics_endpoint_backfills_missing_actuals():
+    """GET /metrics/live fills missing prediction actuals cleanly when matching completed weather exists."""
+    from app.services.prediction_store import target_start_utc
+
+    session = make_session()
+    try:
+        today = prediction_routes.open_meteo_service.india_today()
+        target = today - timedelta(days=1)
+        pred_time = target_start_utc(target) - timedelta(hours=1)
+        session.add_all([
+            WeatherData(date=target - timedelta(days=2), state="Karnataka", district="", location="",
+                        temp_min=18, temp_max=28, temp_avg=21.0, humidity=60, rainfall=0),
+            WeatherData(date=target, state="Karnataka", district="", location="",
+                        temp_min=19, temp_max=29, temp_avg=23.0, humidity=62, rainfall=0),
+            Prediction(state="Karnataka", district="", location="", forecast_date=target,
+                       predicted_temp_avg=[22.0] * 7, model_version="weather_model_v3", created_at=pred_time),
+        ])
+        session.commit()
+
+        app = FastAPI()
+        app.include_router(prediction_routes.router)
+        def override_db():
+            yield session
+        app.dependency_overrides[get_db] = override_db
+        with TestClient(app) as client:
+            response = client.get("/metrics/live")
+        assert response.status_code == 200
+        models = response.json()["models"]
+        assert len(models) == 1
+        assert models[0]["model_version"] == "weather_model_v3"
+        assert math.isclose(models[0]["model_mae"], 1.0)
+    finally:
+        session.close()
