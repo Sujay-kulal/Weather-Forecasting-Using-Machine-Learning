@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CartesianGrid,
   Line,
@@ -97,11 +98,15 @@ export function PredictionHistoryPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     const timer = window.setTimeout(() => {
       void getPredictions(pageSize, (currentPage - 1) * pageSize, {
-        state: stateFilter, modelVersion: modelFilter, search: searchQuery,
+        state: stateFilter,
+        modelVersion: modelFilter,
+        search: searchQuery,
+        signal: controller.signal,
       }).then((response) => {
         if (cancelled) return;
         setRecords(response.predictions);
@@ -111,7 +116,7 @@ export function PredictionHistoryPage() {
         const lastPage = Math.max(1, Math.ceil(response.total / pageSize));
         if (lastPage < currentPage) setCurrentPage(lastPage);
       }).catch((err: Error) => {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setError(err.message);
           setRecords([]);
         }
@@ -122,6 +127,7 @@ export function PredictionHistoryPage() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [pageSize, currentPage, stateFilter, modelFilter, searchQuery, refreshKey]);
 
@@ -189,97 +195,74 @@ export function PredictionHistoryPage() {
       </div>
 
       {/* Filter Toolbar Panel */}
-      <div className="panel" style={{ padding: "16px 20px", marginBottom: 20 }}>
+      <div className="panel" style={{ padding: "16px 20px", marginBottom: 4 }}>
         <div
           style={{
-            display: "flex",
-            alignItems: "flex-end",
-            justifyContent: "space-between",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
             gap: 14,
-            flexWrap: "wrap",
+            alignItems: "flex-end",
           }}
         >
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", flex: 1 }}>
-            {/* State filter */}
-            <label className="field inline" style={{ minWidth: 170 }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-                State Filter
-              </span>
-              <select
-                value={stateFilter}
+          {/* State filter */}
+          <label className="field" style={{ margin: 0 }}>
+            <span>State Filter</span>
+            <select
+              value={stateFilter}
+              onChange={(e) => {
+                setStateFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="">All States</option>
+              {states.data?.states.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {/* Model Version filter */}
+          <label className="field" style={{ margin: 0 }}>
+            <span>Model Version</span>
+            <select
+              value={modelFilter}
+              onChange={(e) => {
+                setModelFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="">All Versions</option>
+              {modelVersions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {/* Search query input */}
+          <label className="field" style={{ margin: 0, gridColumn: "span 1" }}>
+            <span>Search Audit Trail</span>
+            <div className="search-input-box">
+              <SearchIcon aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="District, station, state, or ID…"
+                value={searchQuery}
                 onChange={(e) => {
-                  setStateFilter(e.target.value);
+                  setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-              >
-                <option value="">All States</option>
-                {states.data?.states.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
+          </label>
 
-            {/* Model Version filter */}
-            <label className="field inline" style={{ minWidth: 160 }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-                Model Version
-              </span>
-              <select
-                value={modelFilter}
-                onChange={(e) => {
-                  setModelFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-              >
-                <option value="">All Versions</option>
-                {modelVersions.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {/* Search query input */}
-            <label className="field inline" style={{ minWidth: 220, flex: 1 }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-                Search Audit Trail
-              </span>
-              <div style={{ position: "relative", width: "100%" }}>
-                <SearchIcon
-                  style={{
-                    position: "absolute",
-                    left: 10,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    width: 15,
-                    height: 15,
-                    color: "var(--text-muted)",
-                    pointerEvents: "none",
-                  }}
-                />
-                <input
-                  type="search"
-                  placeholder="Filter by district, station, state, or ID…"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  style={{ paddingLeft: 32 }}
-                />
-              </div>
-            </label>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 12, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
             {/* Page size selector */}
-            <label className="field inline" style={{ minWidth: 125 }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-                Rows per page
-              </span>
+            <label className="field" style={{ margin: 0, flex: 1 }}>
+              <span>Rows per page</span>
               <select
                 value={pageSize}
                 onChange={(e) => {
@@ -301,7 +284,7 @@ export function PredictionHistoryPage() {
               className="btn-secondary"
               onClick={() => void loadData()}
               disabled={loading}
-              style={{ height: 38, display: "inline-flex", alignItems: "center", gap: 6 }}
+              style={{ height: 38, display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
             >
               <RefreshIcon style={{ width: 15, height: 15 }} />
               {loading ? "Refreshing…" : "Refresh"}
@@ -358,66 +341,76 @@ export function PredictionHistoryPage() {
           icon={<ListIcon />}
         >
           <div className="table-wrap">
-            <table>
+            <table className="table-compact">
               <thead>
                 <tr>
-                  <th style={{ width: 70 }}>ID</th>
-                  <th>State</th>
-                  <th>District</th>
-                  <th>Station</th>
+                  <th style={{ width: 58 }}>ID</th>
+                  <th>State &amp; Scope</th>
                   <th>Target Date</th>
                   <th>7-Day Predicted Avg Temp (°C)</th>
+                  <th className="num">Actual (D1)</th>
                   <th>Model Version</th>
                   <th>Created At</th>
-                  <th style={{ textAlign: "right" }}>Trajectory Action</th>
+                  <th style={{ textAlign: "right" }}>Trajectory</th>
                 </tr>
               </thead>
               <tbody>
                 {records.map((r) => {
                   const temps = Array.isArray(r.predicted_temp_avg)
-                    ? r.predicted_temp_avg
-                    : [Number(r.predicted_temp_avg)];
-                  const minTemp = Math.min(...temps);
-                  const maxTemp = Math.max(...temps);
+                    ? r.predicted_temp_avg.filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+                    : [];
+                  const minTemp = temps.length > 0 ? Math.min(...temps) : null;
+                  const maxTemp = temps.length > 0 ? Math.max(...temps) : null;
+                  const scopeLabel = [r.district, r.location].filter(Boolean).join(" · ") || "Statewide";
 
                   return (
                     <tr key={r.id}>
                       <td>
                         <span className="feature-tag">#{r.id}</span>
                       </td>
-                      <td>
-                        <Badge variant="info">{r.state}</Badge>
-                      </td>
-                      <td>{r.district || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
-                      <td>{r.location || <span style={{ color: "var(--text-faint)" }}>—</span>}</td>
-                      <td style={{ fontWeight: 600 }}>{prettyDate(r.forecast_date)}</td>
-                      <td>
+                      <td className="cell-wrap">
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <span
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: 700,
-                              color: "var(--accent)",
-                              background: "var(--accent-subtle)",
-                              padding: "2px 6px",
-                              borderRadius: "4px",
-                              border: "1px solid #bfdbfe",
-                              fontVariantNumeric: "tabular-nums",
-                            }}
-                            title={`Day 1: ${temps[0]?.toFixed(1)}°C`}
-                          >
-                            D1: {temps[0]?.toFixed(1)}°C
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: "var(--text-muted)",
-                              fontVariantNumeric: "tabular-nums",
-                            }}
-                          >
-                            Range: {minTemp.toFixed(1)}°–{maxTemp.toFixed(1)}°C ({temps.length}D)
-                          </span>
+                          <Badge variant="info">{r.state}</Badge>
+                          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{scopeLabel}</span>
                         </div>
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{prettyDate(r.forecast_date)}</td>
+                      <td className="cell-wrap">
+                        {temps.length > 0 && minTemp !== null && maxTemp !== null ? (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                color: "var(--accent)",
+                                background: "var(--accent-subtle)",
+                                padding: "2px 6px",
+                                borderRadius: "4px",
+                                border: "1px solid #bfdbfe",
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                              title={`Day 1: ${temps[0].toFixed(1)}°C`}
+                            >
+                              {`D1: ${temps[0].toFixed(1)}°C`}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                color: "var(--text-muted)",
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {`Range: ${minTemp.toFixed(1)}°–${maxTemp.toFixed(1)}°C (${temps.length}D)`}
+                            </span>
+                          </div>
+                        ) : (
+                          <span style={{ color: "var(--text-faint)" }}>—</span>
+                        )}
+                      </td>
+                      <td className="num">
+                        {typeof r.actual_temp === "number" && Number.isFinite(r.actual_temp)
+                          ? `${r.actual_temp.toFixed(1)}°C`
+                          : <span style={{ color: "var(--text-faint)" }}>Pending</span>}
                       </td>
                       <td>
                         <Badge neutral>{r.model_version || "Unrecorded"}</Badge>
@@ -435,16 +428,18 @@ export function PredictionHistoryPage() {
                           type="button"
                           className="btn-outline"
                           onClick={() => setSelectedRecord(r)}
+                          aria-label={`Inspect trajectory for prediction #${r.id}`}
                           style={{
                             fontSize: "11.5px",
-                            padding: "4px 8px",
+                            padding: "4px 10px",
                             display: "inline-flex",
                             alignItems: "center",
                             gap: 4,
+                            whiteSpace: "nowrap",
                           }}
                         >
                           <TargetIcon style={{ width: 13, height: 13 }} />
-                          Inspect Trajectory
+                          Inspect
                         </button>
                       </td>
                     </tr>
@@ -523,50 +518,20 @@ export function PredictionHistoryPage() {
       )}
 
       {/* Trajectory Detail Inspection Modal */}
-      {selectedRecord && (
+      {selectedRecord && typeof document !== "undefined" && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
+          className="modal-backdrop"
           onClick={() => setSelectedRecord(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.65)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "16px",
-          }}
         >
           <div
+            className="modal-dialog"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "var(--radius-lg)",
-              boxShadow: "var(--shadow-lg)",
-              width: "100%",
-              maxWidth: "780px",
-              maxHeight: "90vh",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-            }}
           >
             {/* Modal Header */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "16px 20px",
-                borderBottom: "1px solid var(--border-subtle)",
-                background: "var(--bg-surface)",
-              }}
-            >
+            <div className="modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div
                   style={{
@@ -595,11 +560,11 @@ export function PredictionHistoryPage() {
                       gap: 8,
                     }}
                   >
-                    Prediction Audit Record #{selectedRecord.id}
+                    <span>{`Prediction Audit Record #${selectedRecord.id}`}</span>
                     <Badge variant="info">{selectedRecord.state}</Badge>
                   </h3>
                   <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                    7-Day Multi-Horizon Predicted Trajectory & Confidence Bounds
+                    7-Day Multi-Horizon Predicted Average Temperature Trajectory
                   </span>
                 </div>
               </div>
@@ -616,12 +581,12 @@ export function PredictionHistoryPage() {
             </div>
 
             {/* Modal Scrollable Body */}
-            <div style={{ padding: "20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="modal-body">
               {/* Metadata Grid */}
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
                   gap: 10,
                   background: "var(--bg-surface-subtle)",
                   padding: "12px 14px",
@@ -639,15 +604,15 @@ export function PredictionHistoryPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-faint)", textTransform: "uppercase" }}>
-                    District / Station
+                    Scope / Station
                   </div>
                   <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
-                    {selectedRecord.district || "State Default"} {selectedRecord.location ? `· ${selectedRecord.location}` : ""}
+                    {[selectedRecord.district || "Statewide", selectedRecord.location].filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-faint)", textTransform: "uppercase" }}>
-                    Forecast Origin Date
+                    Forecast Start Date (Day 1)
                   </div>
                   <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
                     {prettyDate(selectedRecord.forecast_date)}
@@ -663,6 +628,16 @@ export function PredictionHistoryPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-faint)", textTransform: "uppercase" }}>
+                    Observed Day 1 Actual
+                  </div>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>
+                    {typeof selectedRecord.actual_temp === "number" && Number.isFinite(selectedRecord.actual_temp)
+                      ? `${selectedRecord.actual_temp.toFixed(2)}°C`
+                      : "Pending"}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-faint)", textTransform: "uppercase" }}>
                     Recorded Timestamp
                   </div>
                   <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: 2 }}>
@@ -672,105 +647,111 @@ export function PredictionHistoryPage() {
               </div>
 
               {/* Trajectory Line Chart */}
-              <div>
-                <span style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)" }}>
-                  7-Day Predicted Trajectory (°C)
-                </span>
-                <div style={{ width: "100%", height: 180, marginTop: 8 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart
-                      data={selectedRecord.predicted_temp_avg.map((temp, i) => ({
-                        day: `Day ${i + 1}`,
-                        date: computeHorizonDate(selectedRecord.forecast_date, i + 1),
-                        temp: Number(temp.toFixed(2)),
-                        ...(isCalibrated && conformalQ !== null
-                          ? {
-                              upper: Number((temp + conformalQ).toFixed(2)),
-                              lower: Number((temp - conformalQ).toFixed(2)),
-                            }
-                          : {}),
-                      }))}
-                      margin={{ top: 10, right: 20, bottom: 5, left: 0 }}
-                    >
-                      <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#64748b" }} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: "#64748b" }}
-                        unit="°C"
-                        domain={["dataMin - 3", "dataMax + 3"]}
-                        tickFormatter={(v: number) => v.toFixed(0)}
-                      />
-                      <Tooltip
-                        formatter={(v: number, name: string) => [`${v.toFixed(2)} °C`, name]}
-                        contentStyle={{
-                          backgroundColor: "#0f172a",
-                          border: "none",
-                          borderRadius: "6px",
-                          color: "#ffffff",
-                          fontSize: "12px",
-                        }}
-                      />
-                      <ReferenceLine
-                        y={
-                          selectedRecord.predicted_temp_avg.reduce((a, b) => a + b, 0) /
-                          selectedRecord.predicted_temp_avg.length
-                        }
-                        stroke="#94a3b8"
-                        strokeDasharray="4 4"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="temp"
-                        name="Predicted Temp Avg"
-                        stroke="#2563eb"
-                        strokeWidth={2.5}
-                        dot={{ r: 4, fill: "#2563eb" }}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+              {selectedRecord.predicted_temp_avg.length > 0 && (
+                <div>
+                  <span style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)" }}>
+                    7-Day Predicted Trajectory (°C)
+                  </span>
+                  <div style={{ width: "100%", height: 185, marginTop: 8 }}>
+                    <ResponsiveContainer width="100%" height={185} minWidth={0}>
+                      <LineChart
+                        data={selectedRecord.predicted_temp_avg.map((temp, i) => ({
+                          day: `Day ${i + 1}`,
+                          date: computeHorizonDate(selectedRecord.forecast_date, i + 1),
+                          temp: Number(temp.toFixed(2)),
+                          ...(isCalibrated && conformalQ !== null
+                            ? {
+                                upper: Number((temp + conformalQ).toFixed(2)),
+                                lower: Number((temp - conformalQ).toFixed(2)),
+                              }
+                            : {}),
+                        }))}
+                        margin={{ top: 10, right: 20, bottom: 5, left: 0 }}
+                      >
+                        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#64748b" }} />
+                        <YAxis
+                          tick={{ fontSize: 11, fill: "#64748b" }}
+                          unit="°C"
+                          domain={["dataMin - 3", "dataMax + 3"]}
+                          tickFormatter={(v: number) => v.toFixed(0)}
+                        />
+                        <Tooltip
+                          formatter={(v: unknown, name: string) => [
+                            typeof v === "number" ? `${v.toFixed(2)} °C` : String(v ?? "—"),
+                            name,
+                          ]}
+                          contentStyle={{
+                            backgroundColor: "#0f172a",
+                            border: "none",
+                            borderRadius: "6px",
+                            color: "#ffffff",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <ReferenceLine
+                          y={
+                            selectedRecord.predicted_temp_avg.reduce((a, b) => a + b, 0) /
+                            selectedRecord.predicted_temp_avg.length
+                          }
+                          stroke="#94a3b8"
+                          strokeDasharray="4 4"
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="temp"
+                          name="Predicted Temp Avg"
+                          stroke="#2563eb"
+                          strokeWidth={2.5}
+                          dot={{ r: 4, fill: "#2563eb" }}
+                          isAnimationActive={false}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Trajectory Table */}
               <div className="table-wrap">
-                <table>
+                <table className="table-compact">
                   <thead>
                     <tr>
                       <th>Horizon</th>
                       <th>Valid Date</th>
                       <th className="num">Predicted Avg Temp (°C)</th>
-                      <th className="num">Est. Diurnal (Min – Max)</th>
+                      <th className="num">Delta vs Day 1</th>
                       <th>
                         {isCalibrated && conformalQ !== null
-                          ? `90% Confidence Interval (±${conformalQ.toFixed(2)}°C)`
-                          : "Conformal Prediction Interval"}
+                          ? `90% Interval (±${conformalQ.toFixed(2)}°C)`
+                          : "Prediction Interval"}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {selectedRecord.predicted_temp_avg.map((temp, i) => {
                       const dayDate = computeHorizonDate(selectedRecord.forecast_date, i + 1);
-                      const estMin = (temp - 3.5).toFixed(1);
-                      const estMax = (temp + 3.5).toFixed(1);
+                      const baseDay1 = selectedRecord.predicted_temp_avg[0];
+                      const deltaFromDay1 = i === 0 ? 0 : temp - baseDay1;
                       const ciLow = conformalQ !== null ? (temp - conformalQ).toFixed(1) : null;
                       const ciHigh = conformalQ !== null ? (temp + conformalQ).toFixed(1) : null;
 
                       return (
                         <tr key={i}>
                           <td>
-                            <Badge neutral>Day {i + 1} (t+{i + 1})</Badge>
+                            <Badge neutral>{`Day ${i + 1} (t+${i + 1})`}</Badge>
                           </td>
                           <td style={{ fontWeight: 600 }}>{dayDate}</td>
                           <td className="num strong" style={{ color: "var(--accent)" }}>
-                            {temp.toFixed(2)}°C
+                            {`${temp.toFixed(2)}°C`}
                           </td>
                           <td className="num" style={{ color: "var(--text-secondary)" }}>
-                            {estMin}°C – {estMax}°C
+                            {i === 0 ? "Baseline" : `${deltaFromDay1 >= 0 ? "+" : ""}${deltaFromDay1.toFixed(2)}°C`}
                           </td>
-                          <td>
+                          <td className="cell-wrap">
                             {isCalibrated && ciLow !== null && ciHigh !== null ? (
                               <span style={{ fontSize: "11.5px", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-                                [{ciLow}°C, {ciHigh}°C]
+                                {`[${ciLow}°C, ${ciHigh}°C]`}
                               </span>
                             ) : (
                               <span
@@ -805,24 +786,16 @@ export function PredictionHistoryPage() {
                   gap: 8,
                 }}
               >
-                <CalendarIcon style={{ width: 14, height: 14, color: "var(--text-faint)" }} />
+                <CalendarIcon style={{ width: 14, height: 14, color: "var(--text-faint)", flexShrink: 0 }} />
                 <span>
-                  Audit Verification: Stored in PostgreSQL <code>predictions</code> table on inference request. Output array contains 7 joint multi-output predictions.
+                  Audit Verification: Stored in PostgreSQL <code>predictions</code> table on inference request. Output array contains {selectedRecord.predicted_temp_avg.length} joint multi-output predictions.
                   {!isCalibrated && " Empirical 90% confidence intervals are withheld because the active model artifact has not completed residual calibration (interval_status: not_calibrated_for_current_artifact)."}
                 </span>
               </div>
             </div>
 
             {/* Modal Footer */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                padding: "12px 20px",
-                borderTop: "1px solid var(--border-subtle)",
-                background: "var(--bg-surface)",
-              }}
-            >
+            <div className="modal-footer">
               <button
                 type="button"
                 className="btn-secondary"
@@ -832,7 +805,8 @@ export function PredictionHistoryPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

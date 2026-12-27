@@ -111,6 +111,9 @@ export default function App() {
   const handleSelectTab = (newTab: TabId) => {
     setTab(newTab);
     setMobileOpen(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0 });
+    }
   };
 
   const currentModule = NAVIGATION_MODULES.find((m) => m.id === tab) ?? NAVIGATION_MODULES[0];

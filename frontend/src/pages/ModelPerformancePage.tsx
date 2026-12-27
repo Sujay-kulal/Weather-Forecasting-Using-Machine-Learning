@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -12,9 +12,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { getModelInfo } from "../services/api";
+import { getLiveMetrics, getModelInfo } from "../services/api";
 import { useFetch } from "../hooks/useFetch";
-import { Badge, Card, ErrorBanner, PageHead, Spinner, StatChip } from "../components/ui";
+import type { LiveMetricsResponse } from "../types/api";
+import { Badge, Card, EmptyNote, ErrorBanner, PageHead, Spinner, StatChip } from "../components/ui";
 import {
   ArrowUpIcon,
   CalendarIcon,
@@ -77,6 +78,19 @@ function categorizeFeatures(features: string[]): FeatureGroup[] {
 export function ModelPerformancePage() {
   const info = useFetch(getModelInfo, []);
   const [metricTab, setMetricTab] = useState<"MAE" | "RMSE" | "R2">("MAE");
+  const [liveMetrics, setLiveMetrics] = useState<LiveMetricsResponse | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getLiveMetrics(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setLiveMetrics(data);
+      })
+      .catch(() => {
+        /* optional live telemetry; primary evaluation view comes from /model-info */
+      });
+    return () => controller.abort();
+  }, []);
 
   if (info.loading) return <Spinner label="Loading model evaluation and benchmarking metadata…" />;
   if (info.error) return <ErrorBanner message={info.error.message} onRetry={info.retry} />;
@@ -101,6 +115,9 @@ export function ModelPerformancePage() {
       skill: selected?.skill_vs_persistence_by_horizon?.[key],
     };
   });
+  const hasHorizonMetrics = horizonData.some(
+    (h) => typeof h.MAE === "number" || typeof h.RMSE === "number"
+  );
 
   const benchmarks = [
     { name: "LightGBM Multi-Output", shortName: "LightGBM", type: "Deployed model", data: selected },
@@ -112,22 +129,33 @@ export function ModelPerformancePage() {
       data: metrics["Climatology"] },
     { name: "Persistence Reference", shortName: "Persistence", type: "Latest available temperature",
       data: metrics["Persistence"] },
-  ];
-  const comparisonModels = benchmarks.map(({ data, ...benchmark }, i) => {
+  ].filter((b) => b.data != null);
+
+  const baselineValues = metrics["Persistence"]?.overall ?? metrics["Persistence"];
+  const baselineMae = baselineValues?.MAE;
+  const comparisonModels = benchmarks.map(({ data, ...benchmark }) => {
     const values = data?.overall ?? data;
-    const baselineMae = metrics["Persistence"]?.MAE;
     const skill = data?.skill_vs_persistence ??
-      (values?.MAE != null && baselineMae > 0 ? 1 - values.MAE / baselineMae : null);
+      (values?.MAE != null && baselineMae != null && baselineMae > 0
+        ? 1 - values.MAE / baselineMae
+        : null);
     return {
       ...benchmark,
       MAE: values?.MAE,
       RMSE: values?.RMSE,
       R2: values?.R2,
       skill: formatSkill(skill),
-      isProduction: i === 0,
+      skillValue: skill,
+      isProduction: benchmark.name === "LightGBM Multi-Output",
       status: data ? metricScope : "Unavailable",
     };
   });
+
+  const r2Values = comparisonModels
+    .map((m) => m.R2)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const minR2 = r2Values.length > 0 ? Math.min(...r2Values) : 0.9;
+  const r2MinBound = Math.max(0, Math.floor((minR2 - 0.015) * 100) / 100);
 
   const overall = selected?.overall ?? selected;
   const coverage = info.data.interval_status === "calibrated" ? info.data.coverage_90 : null;
@@ -144,11 +172,28 @@ export function ModelPerformancePage() {
           </Badge>
         }
       >
-        <Badge neutral>Artifact: {artifactFile}</Badge>
+        <Badge neutral>{`Artifact: ${artifactFile}`}</Badge>
       </PageHead>
 
+      {/* Evaluation Advisory */}
+      {(info.data.evaluation_note || !independentlyValidated) && (
+        <div className="advisory-callout">
+          <strong>Evaluation Status: </strong>
+          {independentlyValidated
+            ? "Evaluation metrics are independently validated for the active model artifact."
+            : info.data.evaluation_note ??
+              "Reported scores reflect a training-overlap diagnostic window; independent post-cutoff evaluation is pending."}
+          {info.data.train_period?.length === 2 && info.data.test_period?.length === 2 && (
+            <span style={{ display: "block", marginTop: 4, fontSize: 12, color: "var(--text-muted)" }}>
+              Train window: <code>{info.data.train_period[0]}</code> → <code>{info.data.train_period[1]}</code> ·
+              Diagnostic test window: <code>{info.data.test_period[0]}</code> → <code>{info.data.test_period[1]}</code>
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Hero Stat Chips */}
-      <div className="stat-chips">
+      <div className="stat-chips stat-chips-3">
         <StatChip
           icon={<ChipIcon />}
           label="Production Model"
@@ -254,11 +299,27 @@ export function ModelPerformancePage() {
                   style={{
                     fontSize: "10.5px",
                     fontWeight: 700,
-                    color: "var(--success)",
-                    background: "var(--success-bg)",
+                    color:
+                      h.skill == null
+                        ? "var(--text-muted)"
+                        : h.skill > 0
+                        ? "var(--success)"
+                        : "var(--warning)",
+                    background:
+                      h.skill == null
+                        ? "var(--bg-surface-subtle)"
+                        : h.skill > 0
+                        ? "var(--success-bg)"
+                        : "var(--warning-bg)",
                     padding: "2px 6px",
                     borderRadius: "4px",
-                    border: "1px solid var(--success-border)",
+                    border: `1px solid ${
+                      h.skill == null
+                        ? "var(--border-subtle)"
+                        : h.skill > 0
+                        ? "var(--success-border)"
+                        : "var(--warning-border)"
+                    }`,
                     display: "inline-block",
                   }}
                 >
@@ -270,70 +331,82 @@ export function ModelPerformancePage() {
         </div>
 
         {/* Horizon Error Growth Trend Chart */}
-        <div style={{ marginTop: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <span style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              Forecast Horizon Error Progression (MAE & RMSE in °C)
-            </span>
-          </div>
+        {hasHorizonMetrics ? (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <span style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--text-secondary)" }}>
+                Forecast Horizon Error Progression (MAE &amp; RMSE in °C)
+              </span>
+            </div>
 
-          <div style={{ width: "100%", height: 220 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={horizonData} margin={{ top: 10, right: 25, bottom: 5, left: 0 }}>
-                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis
-                  domain={[0, "auto"]}
-                  tick={{ fontSize: 11, fill: "#64748b" }}
-                  unit="°C"
-                  tickFormatter={(v: number) => v.toFixed(1)}
-                />
-                <Tooltip
-                  formatter={(val: number, name: string) => [`${val.toFixed(3)} °C`, name]}
-                  contentStyle={{
-                    backgroundColor: "#0f172a",
-                    border: "none",
-                    borderRadius: "6px",
-                    color: "#ffffff",
-                    fontSize: "12px",
-                  }}
-                  labelStyle={{ color: "#94a3b8", fontWeight: 600 }}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }}
-                  iconType="circle"
-                />
-                <Line
-                  type="monotone"
-                  dataKey="MAE"
-                  name="MAE (°C)"
-                  stroke="#ea580c"
-                  strokeWidth={2.5}
-                  dot={{ r: 4, fill: "#ea580c", strokeWidth: 1 }}
-                  activeDot={{ r: 6 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="RMSE"
-                  name="RMSE (°C)"
-                  stroke="#2563eb"
-                  strokeWidth={2.5}
-                  dot={{ r: 4, fill: "#2563eb", strokeWidth: 1 }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <div style={{ width: "100%", height: 220 }}>
+              <ResponsiveContainer width="100%" height={220} minWidth={0}>
+                <LineChart data={horizonData} margin={{ top: 10, right: 25, bottom: 5, left: 0 }}>
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <YAxis
+                    domain={[0, "auto"]}
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    unit="°C"
+                    tickFormatter={(v: number) => v.toFixed(1)}
+                  />
+                  <Tooltip
+                    formatter={(val: unknown, name: string) => [
+                      typeof val === "number" ? `${val.toFixed(3)} °C` : String(val ?? "—"),
+                      name,
+                    ]}
+                    contentStyle={{
+                      backgroundColor: "#0f172a",
+                      border: "none",
+                      borderRadius: "6px",
+                      color: "#ffffff",
+                      fontSize: "12px",
+                    }}
+                    labelStyle={{ color: "#94a3b8", fontWeight: 600 }}
+                  />
+                  <Legend
+                    wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }}
+                    iconType="circle"
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="MAE"
+                    name="MAE (°C)"
+                    stroke="#ea580c"
+                    strokeWidth={2.5}
+                    dot={{ r: 4, fill: "#ea580c", strokeWidth: 1 }}
+                    activeDot={{ r: 6 }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="RMSE"
+                    name="RMSE (°C)"
+                    stroke="#2563eb"
+                    strokeWidth={2.5}
+                    dot={{ r: 4, fill: "#2563eb", strokeWidth: 1 }}
+                    activeDot={{ r: 6 }}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-        </div>
+        ) : (
+          <EmptyNote
+            title="Per-Horizon Breakdown Unavailable"
+            hint="The API response did not include per-day horizon error metrics for this model artifact."
+          />
+        )}
       </Card>
 
       {/* Model Comparison Visuals: Recharts BarChart & Comparison Table */}
       <Card
         title="Model Architecture Benchmark Comparison"
-        subtitle={`${metricScope} of the scores supplied by the API`}
+        subtitle={`${metricScope} across the ${comparisonModels.length} evaluated models supplied by the API`}
         icon={<TargetIcon />}
         action={
-          <div style={{ display: "inline-flex", background: "var(--bg-surface-subtle)", padding: 3, borderRadius: "var(--radius-md)" }}>
+          <div className="metric-toggle-group">
             <button
               type="button"
               className={metricTab === "MAE" ? "btn-primary" : "btn-outline"}
@@ -383,7 +456,7 @@ export function ModelPerformancePage() {
         }
       >
         <div style={{ width: "100%", height: 280, margin: "10px 0 20px" }}>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height={280} minWidth={0}>
             <BarChart
               data={comparisonModels}
               margin={{ top: 15, right: 20, bottom: 15, left: 0 }}
@@ -394,14 +467,18 @@ export function ModelPerformancePage() {
                 tick={{ fontSize: 11.5, fill: "#475569", fontWeight: 500 }}
               />
               <YAxis
-                domain={metricTab === "R2" ? ["auto", "auto"] : [0, "auto"]}
+                domain={metricTab === "R2" ? [r2MinBound, 1] : [0, "auto"]}
                 tick={{ fontSize: 11, fill: "#64748b" }}
                 unit={metricTab === "R2" ? "" : "°C"}
                 tickFormatter={(v: number) => v.toFixed(metricTab === "R2" ? 3 : 2)}
               />
               <Tooltip
-                formatter={(val: number) => [
-                  metricTab === "R2" ? val.toFixed(4) : `${val.toFixed(4)} °C`,
+                formatter={(val: unknown) => [
+                  typeof val === "number"
+                    ? metricTab === "R2"
+                      ? val.toFixed(4)
+                      : `${val.toFixed(4)} °C`
+                    : String(val ?? "—"),
                   metricTab,
                 ]}
                 contentStyle={{
@@ -412,7 +489,7 @@ export function ModelPerformancePage() {
                   fontSize: "12px",
                 }}
               />
-              <Bar dataKey={metricTab} name={metricTab} radius={[6, 6, 0, 0]}>
+              <Bar dataKey={metricTab} name={metricTab} radius={[6, 6, 0, 0]} isAnimationActive={false}>
                 {comparisonModels.map((entry) => (
                   <Cell
                     key={entry.name}
@@ -426,7 +503,7 @@ export function ModelPerformancePage() {
 
         {/* Structured Comparison Table */}
         <div className="table-wrap">
-          <table>
+          <table className="table-compact">
             <thead>
               <tr>
                 <th>Model Architecture</th>
@@ -447,12 +524,22 @@ export function ModelPerformancePage() {
                       <span>{m.name}</span>
                     </div>
                   </td>
-                  <td>{m.type}</td>
+                  <td className="cell-wrap">{m.type}</td>
                   <td className="num strong">{formatMetric(m.MAE, 4)}</td>
                   <td className="num">{formatMetric(m.RMSE, 4)}</td>
                   <td className="num">{formatMetric(m.R2, 4)}</td>
                   <td>
-                    <span style={{ fontWeight: 600, color: m.isProduction ? "var(--success)" : "var(--text-secondary)" }}>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color:
+                          m.skillValue == null
+                            ? "var(--text-muted)"
+                            : m.skillValue > 0
+                            ? "var(--success)"
+                            : "var(--text-secondary)",
+                      }}
+                    >
                       {m.skill}
                     </span>
                   </td>
@@ -466,6 +553,46 @@ export function ModelPerformancePage() {
         </div>
       </Card>
 
+      {liveMetrics && (
+        <Card
+          title={`Live Prospective Tracking (${liveMetrics.rolling_days}-Day Rolling Window)`}
+          subtitle={`Window ${liveMetrics.period_start} → ${liveMetrics.period_end} · Day-1 forecasts issued before target midnight compared with verified observations`}
+          icon={<ChartIcon />}
+        >
+          {liveMetrics.models.length === 0 ? (
+            <EmptyNote
+              title="No Verified Prospective Samples Yet"
+              hint="Rolling live MAE appears once predictions issued before the target date have matching completed weather observations."
+            />
+          ) : (
+            <div className="table-wrap">
+              <table className="table-compact">
+                <thead>
+                  <tr>
+                    <th>Model Version</th>
+                    <th className="num">Verified Samples</th>
+                    <th className="num">Model MAE (°C)</th>
+                    <th className="num">Persistence MAE (°C)</th>
+                    <th>Skill vs Persistence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {liveMetrics.models.map((row) => (
+                    <tr key={row.model_version}>
+                      <td className="strong">{row.model_version}</td>
+                      <td className="num">{row.sample_count.toLocaleString()}</td>
+                      <td className="num strong">{formatMetric(row.model_mae, 3)}</td>
+                      <td className="num">{formatMetric(row.persistence_mae, 3)}</td>
+                      <td>{formatSkill(row.skill_vs_persistence)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Feature Engineering Summary */}
       <Card
         title="Feature Engineering Taxonomy (20 Inputs)"
@@ -477,7 +604,7 @@ export function ModelPerformancePage() {
             <div key={g.label} className="feature-card">
               <div className="feature-card-header">
                 <span className="feature-card-title">{g.label}</span>
-                <Badge neutral>{g.count} features</Badge>
+                <Badge neutral>{`${g.count} ${g.count === 1 ? "feature" : "features"}`}</Badge>
               </div>
               <div className="feature-tag-list">
                 {g.items.map((f) => (

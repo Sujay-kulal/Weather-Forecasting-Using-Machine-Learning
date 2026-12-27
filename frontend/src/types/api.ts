@@ -194,3 +194,18 @@ export interface ModelInfoResponse {
   evaluation?: Record<string, any> | null;
 }
 
+export interface LiveModelMetrics {
+  model_version: string;
+  sample_count: number;
+  model_mae?: number | null;
+  persistence_mae?: number | null;
+  skill_vs_persistence?: number | null;
+}
+
+export interface LiveMetricsResponse {
+  rolling_days: number;
+  period_start: string;
+  period_end: string;
+  models: LiveModelMetrics[];
+}
+
