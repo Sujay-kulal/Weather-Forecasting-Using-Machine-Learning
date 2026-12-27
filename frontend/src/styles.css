@@ -481,11 +481,21 @@ a:hover {
   flex: 1;
   max-width: 1360px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 24px 28px 48px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.page {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page > * + * {
+  margin-top: 20px;
 }
 
 /* Footer */
@@ -966,6 +976,7 @@ input:focus {
 
 .table-wrap {
   overflow-x: auto;
+  max-width: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -1069,10 +1080,10 @@ tbody td:first-child {
    ============================================================ */
 
 .forecast-grid {
-  display: grid;
-  grid-template-columns: 340px 1fr;
+  display: flex;
+  flex-direction: row;
   gap: 20px;
-  align-items: start;
+  align-items: flex-start;
 }
 
 .forecast-config-card {
@@ -1081,6 +1092,10 @@ tbody td:first-child {
   border-radius: var(--radius-lg);
   padding: 20px;
   box-shadow: var(--shadow-xs);
+  width: 340px;
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .forecast-result-card {
@@ -1089,6 +1104,9 @@ tbody td:first-child {
   border-radius: var(--radius-lg);
   padding: 20px;
   box-shadow: var(--shadow-xs);
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Hero Forecast Banner */
@@ -1133,12 +1151,16 @@ tbody td:first-child {
 .forecast-hero-left {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
 }
 
 .forecast-hero-condition {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 13px;
   font-weight: 600;
   color: #94a3b8;
@@ -1709,7 +1731,12 @@ tbody td:first-child {
 
 @media (max-width: 1080px) {
   .forecast-grid {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .forecast-config-card {
+    width: 100%;
   }
 
   .horizon-strip {

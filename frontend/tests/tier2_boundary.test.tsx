@@ -13,6 +13,7 @@ import { setMockFetchOverride, resetMockFetchOverride } from "./mocks/useFetchMo
 import { Card, PageHead, ErrorBanner, EmptyNote, StatChip, Badge, Skeleton, Spinner } from "../src/components/ui";
 import { IndiaMap, getTempColor } from "../src/components/IndiaMap";
 import { IndiaMapPage } from "../src/pages/IndiaMapPage";
+import { ForecastPage } from "../src/pages/ForecastPage";
 import { MLDashboardPage } from "../src/pages/MLDashboardPage";
 import { WeatherHistoryPage } from "../src/pages/WeatherHistoryPage";
 import { ModelPerformancePage } from "../src/pages/ModelPerformancePage";
@@ -276,6 +277,53 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       const html = renderComponent(<WeatherHistoryPage />);
       assertContains(html, "Select a state first");
       assertContains(html, "search-input-box");
+    });
+
+    it("renders independent post-cutoff validation card in ModelPerformancePage when available", () => {
+      setMockFetchOverride({
+        data: {
+          model_name: "LightGBM",
+          loaded_artifact_version: "weather_model_v3",
+          target: "next 7 days Temp_Avg (deg C)",
+          features: ["lag1_temp_avg", "State"],
+          train_period: ["2015-01-08", "2025-07-11"],
+          test_period: ["2025-10-19", "2026-10-18"],
+          metrics_status: "artifact_evaluated_training_overlap",
+          interval_status: "not_calibrated_for_current_artifact",
+          metrics: {
+            LightGBM: { MAE: 1.164, RMSE: 1.573, R2: 0.97 },
+            Persistence: { MAE: 1.439, RMSE: 1.984, R2: 0.952 },
+          },
+          independent_evaluation: {
+            status: "validated",
+            validated_for_artifact: true,
+            test_period: ["2026-10-31", "2026-11-29"],
+            target_period: ["2026-11-01", "2026-12-06"],
+            sample_counts: { test_origins: 30, states_evaluated: 33, total_eval_samples: 990, total_predictions: 6930 },
+            metrics: {
+              LightGBM: { MAE: 1.0412, RMSE: 1.4232, R2: 0.9721, skill_vs_persistence: 0.1751, skill_vs_climatology: 0.4294 },
+              Persistence: { MAE: 1.2623, RMSE: 1.7454, R2: 0.9581 },
+              Climatology: { MAE: 1.8246, RMSE: 3.1892, R2: 0.86 },
+            },
+          },
+        },
+        loading: false,
+        error: null,
+        retry: () => {},
+      });
+
+      const html = renderComponent(<ModelPerformancePage />);
+      assertContains(html, "Independently Validated (Post-Cutoff)");
+      assertContains(html, "Independent Post-Cutoff Evaluation (8-Day Embargo)");
+      assertContains(html, "6,930 predictions");
+      assertContains(html, "1.04°C");
+    });
+
+    it("renders ForecastPage inside .page container instead of flex-shrink grid overlap", () => {
+      const html = renderComponent(<ForecastPage />);
+      assertContains(html, "class=\"page\"");
+      assertContains(html, "forecast-grid");
+      assertContains(html, "Generate 7-Day Forecast");
     });
   });
 });

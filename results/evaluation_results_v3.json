@@ -1,0 +1,192 @@
+{
+  "status": "validated",
+  "validated_for_artifact": true,
+  "artifact_run_completed": true,
+  "artifact_name": "weather_model_v3.joblib",
+  "artifact_sha256": "844fdadfbe2786d859cdfc55c2e7dc14eb0b2f420b339f3e877fa6856aa37adf",
+  "artifact_trained_through": "2026-10-22",
+  "embargo_days": 8,
+  "embargo_offset_days": 9,
+  "first_eligible_origin": "2026-10-31",
+  "embargo_rationale": "The production model was trained through cutoff T_cutoff = 2026-10-22. Because the forecasting horizon is 7 days (H = 7), forecasts generated at the training cutoff (2026-10-22) predict targets across 2026-10-23 through 2026-10-29. To prevent target-window overlap between training and evaluation, an 8-day embargo separation (T_cutoff + 8 days = 2026-10-30) is enforced. Therefore, October 30 is the 8th embargo day and final buffer date. The very first calendar date eligible to serve as an out-of-sample forecast origin is T_cutoff + 9 calendar days = October 31, 2026 (first_eligible_origin). Forecasts made at origin 2026-10-31 predict targets across 2026-11-01 through 2026-11-07, guaranteeing zero overlap with training targets.",
+  "test_window_origins": 30,
+  "test_period": [
+    "2026-10-31",
+    "2026-11-29"
+  ],
+  "target_period": [
+    "2026-11-01",
+    "2026-12-06"
+  ],
+  "sample_counts": {
+    "test_origins": 30,
+    "states_evaluated": 33,
+    "total_eval_samples": 990,
+    "total_predictions": 6930
+  },
+  "metrics": {
+    "LightGBM": {
+      "status": "available",
+      "MAE": 1.0412088511601303,
+      "RMSE": 1.4231699218482639,
+      "R2": 0.972128061487208,
+      "overall": {
+        "MAE": 1.0412088511601303,
+        "RMSE": 1.4231699218482639,
+        "R2": 0.972128061487208
+      },
+      "by_horizon": {
+        "day_1": {
+          "MAE": 0.8495640609242843,
+          "RMSE": 1.192018659283689,
+          "R2": 0.9802063992998751
+        },
+        "day_2": {
+          "MAE": 0.9855404674110357,
+          "RMSE": 1.3672090524333849,
+          "R2": 0.9740991202835942
+        },
+        "day_3": {
+          "MAE": 1.0453980845187725,
+          "RMSE": 1.4330629334214142,
+          "R2": 0.9716029057910902
+        },
+        "day_4": {
+          "MAE": 1.0562640031005714,
+          "RMSE": 1.4514410915823701,
+          "R2": 0.9709004832484416
+        },
+        "day_5": {
+          "MAE": 1.0892888892226893,
+          "RMSE": 1.4821402443816099,
+          "R2": 0.9698536179996218
+        },
+        "day_6": {
+          "MAE": 1.1052789399042335,
+          "RMSE": 1.4823838756823764,
+          "R2": 0.9698812885773326
+        },
+        "day_7": {
+          "MAE": 1.1571275130393248,
+          "RMSE": 1.5274707969908898,
+          "R2": 0.9683328695591585
+        }
+      },
+      "skill_vs_persistence": 0.17511748193295096,
+      "skill_vs_persistence_by_horizon": {
+        "day_1": 0.04608322522962294,
+        "day_2": 0.09390317353554489,
+        "day_3": 0.13015287974988665,
+        "day_4": 0.17231172782209447,
+        "day_5": 0.19600685877099644,
+        "day_6": 0.23528817492124454,
+        "day_7": 0.26731292746470636
+      },
+      "skill_vs_climatology": 0.4293506149166185
+    },
+    "Persistence": {
+      "status": "available",
+      "MAE": 1.262251082251082,
+      "RMSE": 1.745411630665317,
+      "R2": 0.9580772857045741,
+      "overall": {
+        "MAE": 1.262251082251082,
+        "RMSE": 1.745411630665317,
+        "R2": 0.9580772857045741
+      },
+      "by_horizon": {
+        "day_1": {
+          "MAE": 0.8906060606060606,
+          "RMSE": 1.2692915386549342,
+          "R2": 0.9775569711640197
+        },
+        "day_2": {
+          "MAE": 1.0876767676767678,
+          "RMSE": 1.5274458776306639,
+          "R2": 0.9676721869447767
+        },
+        "day_3": {
+          "MAE": 1.2018181818181817,
+          "RMSE": 1.6851580269391875,
+          "R2": 0.9607332784223985
+        },
+        "day_4": {
+          "MAE": 1.276161616161616,
+          "RMSE": 1.7830911758556098,
+          "R2": 0.956082859993699
+        },
+        "day_5": {
+          "MAE": 1.3548484848484847,
+          "RMSE": 1.854998706743539,
+          "R2": 0.9527780604631964
+        },
+        "day_6": {
+          "MAE": 1.4453535353535354,
+          "RMSE": 1.9321861800415183,
+          "R2": 0.9488302888289679
+        },
+        "day_7": {
+          "MAE": 1.5792929292929292,
+          "RMSE": 2.0463394270025317,
+          "R2": 0.9431646913275904
+        }
+      }
+    },
+    "Climatology": {
+      "status": "available",
+      "MAE": 1.8246034752284754,
+      "RMSE": 3.1891531869869696,
+      "R2": 0.8600398422616451,
+      "overall": {
+        "MAE": 1.8246034752284754,
+        "RMSE": 3.1891531869869696,
+        "R2": 0.8600398422616451
+      },
+      "by_horizon": {
+        "day_1": {
+          "MAE": 1.7908228114478115,
+          "RMSE": 3.192865695324442,
+          "R2": 0.8579896495859018
+        },
+        "day_2": {
+          "MAE": 1.798436447811448,
+          "RMSE": 3.203478369068545,
+          "R2": 0.8578037130295406
+        },
+        "day_3": {
+          "MAE": 1.8006628787878791,
+          "RMSE": 3.1905510371234653,
+          "R2": 0.8592414551407088
+        },
+        "day_4": {
+          "MAE": 1.8136216329966333,
+          "RMSE": 3.1815439067167,
+          "R2": 0.8601820949573191
+        },
+        "day_5": {
+          "MAE": 1.8387478956228958,
+          "RMSE": 3.19200037774292,
+          "R2": 0.8601757602729372
+        },
+        "day_6": {
+          "MAE": 1.8553030303030302,
+          "RMSE": 3.1773299264019337,
+          "R2": 0.8616307301796327
+        },
+        "day_7": {
+          "MAE": 1.8746296296296296,
+          "RMSE": 3.186234755544273,
+          "R2": 0.8622097714894248
+        }
+      }
+    }
+  },
+  "interval_status": "not_calibrated_for_current_artifact",
+  "data_integrity": {
+    "consecutive_calendar_dates_verified": true,
+    "missing_dates_excluded": true,
+    "training_overlap_checked": true,
+    "independent": true
+  },
+  "note": "Independent post-cutoff chronological evaluation completed successfully."
+}

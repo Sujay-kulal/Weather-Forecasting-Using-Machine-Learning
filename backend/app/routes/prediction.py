@@ -251,6 +251,7 @@ def model_info(response: Response):
         evaluation_note=info.get("evaluation_note"),
         interval_status=info.get("interval_status"),
         evaluation=info.get("evaluation"),
+        independent_evaluation=model_service.independent_evaluation,
     )
 
 

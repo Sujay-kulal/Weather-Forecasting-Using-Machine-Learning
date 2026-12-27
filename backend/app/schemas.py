@@ -187,6 +187,7 @@ class ModelInfoResponse(BaseModel):
     evaluation_note: Optional[str] = None
     interval_status: Optional[str] = None
     evaluation: Optional[dict] = None
+    independent_evaluation: Optional[dict] = None
 
 
 # -------------------- location weather --------------------
@@ -273,4 +274,5 @@ class IngestionResponse(BaseModel):
     failed_count: Optional[int] = None
     failed_state_errors: Optional[dict[str, str]] = None
     errors: Optional[dict[str, str]] = None
+    actuals_updated: Optional[int] = None
     last_ingested_at: Optional[str] = None

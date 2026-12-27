@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 from app.database import SessionLocal, engine
 from app.models import WeatherData
+from app.services.metrics_service import fill_missing_actuals
 from app.services.prediction_cache import clear_forecast_cache
 import update_weather
 
@@ -178,6 +179,11 @@ def run_ingestion_with_lock(days_back: int = 7, today: Optional[date] = None) ->
             clear_forecast_cache()
             logger.info(f"Ingestion completed with status '{status}'. Cleared prediction cache.")
             summary["last_ingested_at"] = _last_ingested_at.isoformat()
+            try:
+                actuals_updated = fill_missing_actuals(db=session)
+                summary["actuals_updated"] = actuals_updated
+            except Exception as exc:
+                logger.warning("Failed to backfill prediction actuals after ingestion (%s).", type(exc).__name__)
         else:
             logger.warning(f"Ingestion completed with status '{status}'. Prediction cache was not cleared.")
             summary["last_ingested_at"] = _last_ingested_at.isoformat() if _last_ingested_at else None

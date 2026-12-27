@@ -276,6 +276,12 @@ export function IndiaMap({
   const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
 
   const geoJsonRef = useRef<LeafletGeoJSON | null>(null);
+  const styleFeatureRef = useRef<(feature: any) => PathOptions>(() => ({}));
+  const detailsFnRef = useRef<(stateName: string) => { valueDisplay: string; color: string; label: string }>(() => ({
+    valueDisplay: "No data",
+    color: "#94a3b8",
+    label: "",
+  }));
 
   // Fetch GeoJSON boundaries
   useEffect(() => {
@@ -465,10 +471,32 @@ export function IndiaMap({
     };
   }
 
+  styleFeatureRef.current = styleFeature;
+  detailsFnRef.current = getFeatureMetricDetails;
+
+  useEffect(() => {
+    const layerGroup = geoJsonRef.current as unknown as {
+      eachLayer?: (cb: (layer: any) => void) => void;
+    } | null;
+    if (!layerGroup || typeof layerGroup.eachLayer !== "function") return;
+    layerGroup.eachLayer((layer: any) => {
+      if (!layer?.feature) return;
+      layer.setStyle?.(styleFeatureRef.current(layer.feature));
+      const rawName = layer.feature.properties?.STNAME_SH || layer.feature.properties?.STNAME || "";
+      const stateName = normalizeStateName(rawName);
+      const details = detailsFnRef.current(stateName);
+      const tooltipEl = layer.getTooltip?.()?.getContent?.();
+      if (tooltipEl instanceof HTMLElement) {
+        const rows = tooltipEl.querySelectorAll("div");
+        if (rows[0]) rows[0].textContent = `${details.label} · ${details.valueDisplay}`;
+      }
+    });
+  }, [geoData, forecasts, stateAverages, overlayMetric, forecastDay, selectedState]);
+
   function onEachFeature(feature: any, layer: Layer) {
     const rawName = feature.properties?.STNAME_SH || feature.properties?.STNAME || "";
     const stateName = normalizeStateName(rawName);
-    const details = getFeatureMetricDetails(stateName);
+    const details = detailsFnRef.current(stateName);
 
     const tooltip = document.createElement("div");
     const title = document.createElement("strong");
@@ -486,7 +514,7 @@ export function IndiaMap({
           color: "#3b82f6",
           fillOpacity: 0.72,
         });
-        target.bringToFront();
+        target.bringToFront?.();
       },
       mouseout: (e) => {
         if (geoJsonRef.current) {
@@ -639,6 +667,7 @@ export function IndiaMap({
             [4.0, 65.0],
             [38.0, 100.0],
           ]}
+          preferCanvas={true}
           scrollWheelZoom={true}
           zoomControl={false}
           attributionControl={false}
@@ -690,9 +719,9 @@ export function IndiaMap({
             <LayersControl.Overlay checked name="🗺️ State Boundary Choropleth">
               <GeoJSON
                 ref={geoJsonRef}
-                key={`${overlayMetric}-${forecastDay}-${JSON.stringify(forecasts).length}-${selectedState || ""}`}
+                key="india-states-geojson"
                 data={geoData}
-                style={styleFeature}
+                style={(feature) => styleFeatureRef.current(feature)}
                 onEachFeature={onEachFeature}
               />
             </LayersControl.Overlay>
