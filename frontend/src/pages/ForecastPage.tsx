@@ -621,15 +621,15 @@ export function ForecastPage({ selectedState, onSelectState }: ForecastPageProps
                 <tr>
                   <th>Horizon</th>
                   <th>Date</th>
-                  <th className="cell-wrap">Rule-based Condition</th>
+                  <th className="cell-wrap">Condition</th>
                   <th className="num cell-wrap">ML Avg Temp</th>
                   <th className="num cell-wrap">ML Rainfall{result.rainfall_ml_status === "research_preview" ? " (Preview)" : ""}</th>
                   <th className="num cell-wrap">ML Rain Chance (&gt;0.1 mm)</th>
-                  <th className="num cell-wrap">Rule Low–High</th>
-                  <th className="num cell-wrap">Rule Humidity</th>
-                  <th className="num cell-wrap">Rule Rain</th>
+                  <th className="num cell-wrap">Low–High</th>
+                  <th className="num cell-wrap">Humidity</th>
+                  <th className="num cell-wrap">Rain</th>
                   <th className="num cell-wrap">Feels Like</th>
-                  <th className="cell-wrap" style={{ minWidth: 165 }}>Rule-based Advisory</th>
+                  <th className="cell-wrap" style={{ minWidth: 165 }}>Advisory</th>
                 </tr>
               </thead>
               <tbody>
